@@ -1,22 +1,10 @@
 /**
- * Cliente API y Capa de Abstracción de Datos
- * Conecta con el Backend RESTful (http://localhost:3000/api)
- * con fallback automático a localStorage en caso de estar offline.
+ * Cliente API REST — Comercial Perla de Oriente S.A. de C.V.
  */
 
-import { INITIAL_PRODUCTS } from './catalog.js';
-import { calculateInvoiceTotals, generateVoucherNumber, generateDTEUUID, validateCustomerData } from './billing.js';
-import { createJournalEntry, calculateLedgerTotals, generateTAccounts, generateF07Summary } from './accounting.js';
-
-const API_BASE = window.location.hostname ? `${window.location.protocol}//${window.location.hostname}:3000/api` : 'http://localhost:3000/api';
-
-const STORAGE_KEYS = {
-  PRODUCTS: 'perla_oriente_products_v1',
-  SALES: 'perla_oriente_sales_v1',
-  JOURNAL: 'perla_oriente_journal_v1',
-  SEQUENCE_FAC: 'perla_oriente_seq_fac_v1',
-  SEQUENCE_CCF: 'perla_oriente_seq_ccf_v1'
-};
+const API_BASE = window.location.hostname
+  ? `${window.location.protocol}//${window.location.hostname}:3000/api`
+  : 'http://localhost:3000/api';
 
 class ApiService {
   constructor() {
@@ -27,10 +15,8 @@ class ApiService {
   async checkStatus() {
     try {
       const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), 1200);
-      const res = await fetch(`${API_BASE}/products`, {
-        signal: controller.signal
-      });
+      const timeoutId = setTimeout(() => controller.abort(), 1500);
+      const res = await fetch(`${API_BASE}/products`, { signal: controller.signal });
       clearTimeout(timeoutId);
       this.isBackendOnline = res.ok;
     } catch {
@@ -43,218 +29,139 @@ class ApiService {
     return this.isBackendOnline;
   }
 
-  // --- PRODUCTOS ---
-  async getProducts() {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/products`);
-        if (res.ok) {
-          const products = await res.json();
-          localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
-          return products;
-        }
-      } catch (err) {
-        console.warn('Fallo al conectar con backend, usando almacenamiento local:', err);
-      }
-    }
-
-    // Fallback Local
-    const local = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-    return local ? JSON.parse(local) : [...INITIAL_PRODUCTS];
-  }
-
-  async restockProduct(id, delta = 5) {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/products/${id}/restock`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ delta })
-        });
-        if (res.ok) {
-          return await res.json();
-        }
-      } catch (err) {
-        console.warn('Fallback a restock local:', err);
-      }
-    }
-
-    // Fallback Local
-    const products = await this.getProducts();
-    const prod = products.find(p => p.id === id);
-    if (prod) {
-      prod.stock += delta;
-      localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
-      return prod;
-    }
-    return null;
-  }
-
-  // --- VENTAS Y FACTURACIÓN ---
-  async getSales() {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/sales`);
-        if (res.ok) {
-          const sales = await res.json();
-          localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(sales));
-          return sales;
-        }
-      } catch (err) {
-        console.warn('Fallback de ventas a local:', err);
-      }
-    }
-
-    const local = localStorage.getItem(STORAGE_KEYS.SALES);
-    return local ? JSON.parse(local) : [];
-  }
-
-  async createSale(saleData) {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/sales`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(saleData)
-        });
-        const result = await res.json();
-        if (res.ok) {
-          return result;
-        } else {
-          throw new Error(result.error || 'Error al procesar venta en servidor');
-        }
-      } catch (err) {
-        if (!err.message.includes('Error al procesar venta en servidor')) {
-          console.warn('Servidor no disponible, procesando venta localmente:', err);
-        } else {
-          throw err;
-        }
-      }
-    }
-
-    // Fallback Local Completo
-    const { docType, customer, items, applyRetention, paymentMethod, creditTerms } = saleData;
-
-    // 1. Validaciones
-    const validation = validateCustomerData(docType, customer);
-    if (!validation.isValid) {
-      throw new Error(validation.errors[0]);
-    }
-
-    const products = await this.getProducts();
-    for (const item of items) {
-      const prod = products.find(p => p.id === item.id);
-      if (!prod || prod.stock < item.quantity) {
-        throw new Error(`Stock insuficiente para "${prod ? prod.name : item.id}". Disponible: ${prod ? prod.stock : 0}`);
-      }
-    }
-
-    // 2. Descontar Stock
-    items.forEach(item => {
-      const prod = products.find(p => p.id === item.id);
-      if (prod) prod.stock -= item.quantity;
+  async request(endpoint, options = {}) {
+    const res = await fetch(`${API_BASE}${endpoint}`, {
+      headers: { 'Content-Type': 'application/json' },
+      ...options,
     });
-    localStorage.setItem(STORAGE_KEYS.PRODUCTS, JSON.stringify(products));
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.error || 'Error en la petición al servidor');
+    }
+    return data;
+  }
 
-    // 3. Totales y correlativos
-    const totals = calculateInvoiceTotals(items, applyRetention);
-    const seqKey = docType === 'CCF' ? STORAGE_KEYS.SEQUENCE_CCF : STORAGE_KEYS.SEQUENCE_FAC;
-    const currentSeq = Number(localStorage.getItem(seqKey)) || 1;
-    localStorage.setItem(seqKey, String(currentSeq + 1));
+  // --- AUTENTICACIÓN Y USUARIOS ---
+  login(email, password) {
+    return this.request('/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ email, password }),
+    });
+  }
 
-    const voucherNumber = generateVoucherNumber(docType, currentSeq);
-    const dteUUID = generateDTEUUID();
+  getUsers() {
+    return this.request('/users');
+  }
 
-    const sale = {
-      id: `sale-${Date.now()}`,
-      voucherNumber,
-      dteUUID,
-      docType,
-      customer: validation.sanitizedCustomer,
-      items: totals.items,
-      totals,
-      paymentMethod,
-      creditTerms,
-      timestamp: new Date().toISOString()
-    };
+  createUser(userData) {
+    return this.request('/users', {
+      method: 'POST',
+      body: JSON.stringify(userData),
+    });
+  }
 
-    const localSales = await this.getSales();
-    localSales.unshift(sale);
-    localStorage.setItem(STORAGE_KEYS.SALES, JSON.stringify(localSales));
+  updateUser(id, payload) {
+    return this.request(`/users/${id}`, {
+      method: 'PUT',
+      body: JSON.stringify(payload),
+    });
+  }
 
-    // 4. Asiento Contable
-    const localJournal = await this.getJournalEntries();
-    const entryNumber = localJournal.length + 1;
-    const journalEntry = createJournalEntry(sale, entryNumber);
-    localJournal.unshift(journalEntry);
-    localStorage.setItem(STORAGE_KEYS.JOURNAL, JSON.stringify(localJournal));
+  // --- EMPRESA, CLIENTES Y PROVEEDORES ---
+  getCompanyConfig() {
+    return this.request('/config');
+  }
 
-    return { sale, journalEntry };
+  getCustomers() {
+    return this.request('/customers');
+  }
+
+  getSuppliers() {
+    return this.request('/suppliers');
+  }
+
+  // --- PRODUCTOS E INVENTARIO ---
+  getProducts() {
+    return this.request('/products');
+  }
+
+  createProduct(productData) {
+    return this.request('/products', {
+      method: 'POST',
+      body: JSON.stringify(productData),
+    });
+  }
+
+  restockProduct(id, delta = 5) {
+    return this.request(`/products/${id}/restock`, {
+      method: 'POST',
+      body: JSON.stringify({ delta }),
+    });
+  }
+
+  // --- VENTAS, CRÉDITOS Y ABONOS ---
+  getSales() {
+    return this.request('/sales');
+  }
+
+  getSaleById(id) {
+    return this.request(`/sales/${id}`);
+  }
+
+  createSale(saleData) {
+    return this.request('/sales', {
+      method: 'POST',
+      body: JSON.stringify(saleData),
+    });
+  }
+
+  payCreditSale(id, paymentData) {
+    return this.request(`/sales/${id}/pay`, {
+      method: 'POST',
+      body: JSON.stringify(paymentData),
+    });
+  }
+
+  // --- COMPRAS A PROVEEDORES ---
+  getPurchases() {
+    return this.request('/purchases');
+  }
+
+  createPurchase(purchaseData) {
+    return this.request('/purchases', {
+      method: 'POST',
+      body: JSON.stringify(purchaseData),
+    });
   }
 
   // --- CONTABILIDAD ---
+  getAccountsCatalog() {
+    return this.request('/accounting/accounts');
+  }
+
   async getJournalEntries() {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/accounting/journal`);
-        if (res.ok) {
-          const json = await res.json();
-          localStorage.setItem(STORAGE_KEYS.JOURNAL, JSON.stringify(json.entries));
-          return json.entries;
-        }
-      } catch (err) {
-        console.warn('Fallback diario a local:', err);
-      }
-    }
-
-    const local = localStorage.getItem(STORAGE_KEYS.JOURNAL);
-    return local ? JSON.parse(local) : [];
+    const json = await this.request('/accounting/journal');
+    return json.entries || [];
   }
 
-  async getTAccounts() {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/accounting/t-accounts`);
-        if (res.ok) return await res.json();
-      } catch (err) {
-        console.warn('Fallback Cuentas T a local:', err);
-      }
-    }
-
-    const entries = await this.getJournalEntries();
-    return generateTAccounts(entries);
+  createManualEntry(entryData) {
+    return this.request('/accounting/journal', {
+      method: 'POST',
+      body: JSON.stringify(entryData),
+    });
   }
 
-  async getF07Summary() {
-    if (this.isBackendOnline) {
-      try {
-        const res = await fetch(`${API_BASE}/accounting/f-07`);
-        if (res.ok) return await res.json();
-      } catch (err) {
-        console.warn('Fallback F-07 a local:', err);
-      }
-    }
-
-    const sales = await this.getSales();
-    return generateF07Summary(sales);
+  getTAccounts() {
+    return this.request('/accounting/t-accounts');
   }
 
-  async resetDemo() {
-    if (this.isBackendOnline) {
-      try {
-        await fetch(`${API_BASE}/reset`, { method: 'POST' });
-      } catch (err) {
-        console.warn('Error al resetear en backend:', err);
-      }
-    }
+  getBalanceSheet() {
+    return this.request('/accounting/balance');
+  }
 
-    localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
-    localStorage.removeItem(STORAGE_KEYS.SALES);
-    localStorage.removeItem(STORAGE_KEYS.JOURNAL);
-    localStorage.removeItem(STORAGE_KEYS.SEQUENCE_FAC);
-    localStorage.removeItem(STORAGE_KEYS.SEQUENCE_CCF);
+  getF07Summary() {
+    return this.request('/accounting/f-07');
   }
 }
 
 export const api = new ApiService();
-
