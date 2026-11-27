@@ -256,5 +256,6 @@ El `NumeroControl` no lo manda el cliente: lo calcula SQL Server con columna com
    - `GET /api/ventas/:id` trae el comprobante real para el modal.
 4. El `numeroControl` mostrado viene de SQL Server. El UUID y el QR siguen siendo **ilustrativos**.
 5. Si la API falla, el POS sigue funcionando con `localStorage` y avisa en el header.
+6. Ya no hay botón **Reiniciar Demo**: para volver al estado inicial en desarrollo, vuelve a ejecutar `db/schema.sql` (recuerda que borra las tablas).
 
 > El comprobante continúa diciendo que es un documento simulado y no un DTE enviado a Hacienda.

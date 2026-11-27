@@ -110,29 +110,6 @@ class AppState {
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, this.seqCcf);
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, new Date().getFullYear());
   }
-
-  resetAllData() {
-    if (confirm('¿Deseas reiniciar todos los datos a la configuración inicial de demostración? Se borrarán ventas y partidas.')) {
-      localStorage.removeItem(STORAGE_KEYS.PRODUCTS);
-      localStorage.removeItem(STORAGE_KEYS.SALES);
-      localStorage.removeItem(STORAGE_KEYS.JOURNAL);
-      localStorage.removeItem(STORAGE_KEYS.SEQUENCE_FAC);
-      localStorage.removeItem(STORAGE_KEYS.SEQUENCE_CCF);
-      localStorage.removeItem(STORAGE_KEYS.SEQUENCE_YEAR);
-
-      this.products = [...INITIAL_PRODUCTS];
-      this.sales = [];
-      this.journalEntries = [];
-      this.cart = [];
-      this.seqFac = 1;
-      this.seqCcf = 1;
-      localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, new Date().getFullYear());
-
-      renderAll();
-      showToast('Datos reiniciados con éxito.', 'info');
-      syncFromApi({ silent: true });
-    }
-  }
 }
 
 const state = new AppState();
@@ -220,10 +197,6 @@ function initNavigation() {
     });
   });
 
-  const resetBtn = document.getElementById('btn-reset-demo');
-  if (resetBtn) {
-    resetBtn.addEventListener('click', () => state.resetAllData());
-  }
 }
 
 export function switchTab(tabName) {
