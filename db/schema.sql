@@ -6,13 +6,13 @@
    sqlcmd -S localhost -U sa -P "TuPassword" -i db\schema.sql
    ============================================================ */
 
-IF DB_ID('PerlaOriente') IS NULL
+IF DB_ID('PerlaDeOriente') IS NULL
 BEGIN
-    CREATE DATABASE PerlaOriente;
+    CREATE DATABASE PerlaDeOriente;
 END;
 GO
 
-USE PerlaOriente;
+USE PerlaDeOriente;
 GO
 
 DROP PROCEDURE IF EXISTS dbo.sp_RegistrarVenta;

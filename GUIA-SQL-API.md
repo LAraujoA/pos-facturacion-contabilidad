@@ -80,7 +80,7 @@ db/schema.sql
 2. Presiona **F5** (Execute).
 
 Eso crea:
-- base `PerlaOriente`,
+- base `PerlaDeOriente`,
 - 10 tablas,
 - datos semilla (productos, clientes, cuentas, parámetros, secuencias),
 - el procedure `dbo.sp_RegistrarVenta`.
@@ -119,6 +119,8 @@ Ajusta sobre todo esta línea:
 DB_PASSWORD=TU_PASSWORD_DE_SA
 ```
 
+> Si tu `sa` usa `admin123`, pon exactamente `DB_PASSWORD=admin123` en tu `.env`. El `.env.example` es solo plantilla.
+
 Si tu instancia no es la default, también:
 
 ```env
@@ -138,9 +140,12 @@ npm start
 Debe salir algo como:
 
 ```
-[DB] Conectado a localhost/PerlaOriente
+[DB] Conectado a localhost/PerlaDeOriente
 [API] Escuchando en http://localhost:3000
 ```
+
+> La raíz `/` solo devuelve un JSON informativo. Para probar SQL usa `/health`.
+> Ojo: `[API] Escuchando...` no prueba SQL. La conexión a BD se hace en la primera petición.
 
 ---
 

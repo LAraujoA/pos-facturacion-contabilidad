@@ -24,7 +24,7 @@ app.use(express.json());
 const dbConfig = {
   server: process.env.DB_SERVER || 'localhost',
   port: Number(process.env.DB_PORT) || 1433,
-  database: process.env.DB_NAME || 'PerlaOriente',
+  database: process.env.DB_NAME || 'PerlaDeOriente',
   user: process.env.DB_USER || 'sa',
   password: process.env.DB_PASSWORD || '',
   options: {
@@ -91,6 +91,15 @@ function buildItemsTable(items) {
   return table;
 }
 
+
+// Raíz informativa (para no confundir "Cannot GET /" con un error de BD)
+app.get('/', (_req, res) => {
+  res.json({
+    ok: true,
+    message: 'API POS Perla De Oriente',
+    health: '/health'
+  });
+});
 
 // Health check
 app.get('/health', async (_req, res) => {
