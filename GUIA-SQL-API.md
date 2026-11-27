@@ -127,8 +127,8 @@ Si tu instancia no es la default, también:
 DB_SERVER=localhost\SQLEXPRESS
 ```
 
-> En `.env`, las barras invertidas se escriben dobles: `localhost\\SQLEXPRESS`.
-> Si usaste el puerto 1433 indicado arriba, también puedes dejar solo `localhost`.
+> Si usas instancia nombrada, pon `DB_SERVER='localhost\SQLEXPRESS'` con comillas simples para que la barra llegue simple.
+> Mejor aún: habilita TCP/IP con puerto fijo 1433 y deja solo `DB_SERVER=localhost`.
 
 Instala dependencias y corre:
 
