@@ -21,7 +21,8 @@ const STORAGE_KEYS = {
   SALES: 'perla_oriente_sales_v1',
   JOURNAL: 'perla_oriente_journal_v1',
   SEQUENCE_FAC: 'perla_oriente_seq_fac_v1',
-  SEQUENCE_CCF: 'perla_oriente_seq_ccf_v1'
+  SEQUENCE_CCF: 'perla_oriente_seq_ccf_v1',
+  SEQUENCE_YEAR: 'perla_oriente_seq_year_v1'
 };
 
 // Estado Global de la SPA
@@ -47,8 +48,18 @@ class AppState {
     this.products = this.loadProducts();
     this.sales = this.loadSales();
     this.journalEntries = this.loadJournal();
-    this.seqFac = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_FAC)) || 1;
-    this.seqCcf = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_CCF)) || 1;
+    const currentYear = new Date().getFullYear();
+    const storedYear = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_YEAR));
+    if (storedYear !== currentYear) {
+      this.seqFac = 1;
+      this.seqCcf = 1;
+      localStorage.setItem(STORAGE_KEYS.SEQUENCE_FAC, 1);
+      localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, 1);
+      localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, currentYear);
+    } else {
+      this.seqFac = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_FAC)) || 1;
+      this.seqCcf = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_CCF)) || 1;
+    }
 
     this.activeModalVoucher = null;
   }
@@ -95,6 +106,7 @@ class AppState {
   saveSequences() {
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_FAC, this.seqFac);
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, this.seqCcf);
+    localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, new Date().getFullYear());
   }
 
   resetAllData() {
@@ -104,6 +116,7 @@ class AppState {
       localStorage.removeItem(STORAGE_KEYS.JOURNAL);
       localStorage.removeItem(STORAGE_KEYS.SEQUENCE_FAC);
       localStorage.removeItem(STORAGE_KEYS.SEQUENCE_CCF);
+      localStorage.removeItem(STORAGE_KEYS.SEQUENCE_YEAR);
 
       this.products = [...INITIAL_PRODUCTS];
       this.sales = [];
@@ -111,6 +124,7 @@ class AppState {
       this.cart = [];
       this.seqFac = 1;
       this.seqCcf = 1;
+      localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, new Date().getFullYear());
 
       renderAll();
       showToast('Datos reiniciados con éxito.', 'info');
@@ -249,6 +263,17 @@ function initCustomerForm() {
   const retentionSwitch = document.getElementById('retention-switch');
 
   function updateDocTypeUI() {
+    const retentionRow = retentionSwitch ? retentionSwitch.closest('div') : null;
+    const retentionAllowed = state.docType === 'CCF';
+    if (retentionSwitch) {
+      retentionSwitch.disabled = !retentionAllowed;
+      if (retentionRow) retentionRow.classList.toggle('opacity-50', !retentionAllowed);
+      if (!retentionAllowed && state.applyRetention) {
+        state.applyRetention = false;
+        retentionSwitch.checked = false;
+      }
+    }
+
     if (state.docType === 'CCF') {
       docTypeCcf.classList.add('bg-brand-navy', 'text-white', 'shadow-sm');
       docTypeCcf.classList.remove('bg-white', 'text-slate-700');
@@ -316,6 +341,8 @@ function initCustomerForm() {
   bindInput('cust-ccf-nit', 'nit');
   bindInput('cust-ccf-giro', 'giro');
   bindInput('cust-ccf-address', 'address');
+
+  updateDocTypeUI();
 
   // Botón Limpiar Carrito
   const clearCartBtn = document.getElementById('btn-clear-cart');
@@ -603,7 +630,8 @@ function renderCart() {
 }
 
 function renderCartTotals() {
-  const totals = calculateInvoiceTotals(state.cart, state.applyRetention);
+  const retentionActive = state.docType === 'CCF' && state.applyRetention;
+  const totals = calculateInvoiceTotals(state.cart, retentionActive);
 
   const subtotalEl = document.getElementById('calc-subtotal');
   const ivaEl = document.getElementById('calc-iva');
@@ -616,7 +644,7 @@ function renderCartTotals() {
   if (ivaEl) ivaEl.textContent = formatCurrency(totals.ivaDebito);
 
   if (retRowEl && retAmountEl) {
-    if (state.applyRetention && totals.baseGravada >= TAX_CONFIG.MIN_RETENTION_BASE) {
+    if (retentionActive && totals.baseGravada >= TAX_CONFIG.MIN_RETENTION_BASE) {
       retRowEl.classList.remove('hidden');
       retAmountEl.textContent = `- ${formatCurrency(totals.retencion1)}`;
     } else {
@@ -675,8 +703,9 @@ function processCheckout() {
   }
   state.saveSequences();
 
-  // 3. Totales
-  const totals = calculateInvoiceTotals(state.cart, state.applyRetention);
+  // 3. Totales (la retención 1% solo aplica a Crédito Fiscal)
+  const applyRetention = state.docType === 'CCF' && state.applyRetention;
+  const totals = calculateInvoiceTotals(state.cart, applyRetention);
 
   // 4. Crear objeto de Venta
   const sale = {
@@ -1062,19 +1091,19 @@ function openVoucherModal(sale) {
 
         <!-- RECUADRO DE CONTROL TRIBUTARIO -->
         <div class="border-2 border-brand-navy rounded-lg p-3 text-center bg-slate-50/50 min-w-[220px]">
-          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Documento Tributario Electrónico</p>
+          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Comprobante Simulado (Vista Previa)</p>
           <h2 class="text-sm font-extrabold text-brand-navy uppercase py-1 border-y border-brand-navy/30 my-1">
             ${isCCF ? 'COMPROBANTE DE CRÉDITO FISCAL' : 'FACTURA DE CONSUMIDOR FINAL'}
           </h2>
           <p class="text-sm font-extrabold font-mono text-brand-navy">${sale.voucherNumber}</p>
-          <p class="text-[10px] font-mono text-slate-400 mt-1">DTE Versión 3 · El Salvador</p>
+          <p class="text-[10px] font-mono text-slate-400 mt-1">Simulación · El Salvador</p>
         </div>
       </div>
 
       <!-- METADATOS FISCALES DTE -->
       <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-slate-200 text-[10px] font-mono text-slate-600 bg-slate-50 p-2 rounded">
         <div>
-          <span class="font-bold text-slate-700">Código de Generación (UUID):</span><br/>
+          <span class="font-bold text-slate-700">Código de Generación (UUID simulado):</span><br/>
           <span class="break-all text-brand-navy font-semibold">${sale.dteUUID}</span>
         </div>
         <div>
@@ -1160,8 +1189,8 @@ function openVoucherModal(sale) {
             </svg>
           </div>
           <div class="text-[10px] text-slate-500 leading-tight">
-            <p class="font-semibold text-brand-navy">Consulta Pública DTE Ministerio de Hacienda</p>
-            <p class="mt-0.5">Escanea para verificar la autenticidad del documento tributario.</p>
+            <p class="font-semibold text-brand-navy">Código ilustrativo de demostración</p>
+            <p class="mt-0.5">Este QR es decorativo; no permite consulta real ante Hacienda.</p>
           </div>
         </div>
       </div>
@@ -1200,7 +1229,7 @@ function openVoucherModal(sale) {
     <!-- PIE LEGAL -->
     <div class="text-[10px] text-slate-400 text-center border-t border-slate-200 pt-3 leading-relaxed">
       <p>Comercial Perla de Oriente S.A. de C.V. — Sistema POS & Facturación Integrada.</p>
-      <p>Este documento es una representación gráfica de un Documento Tributario Electrónico (DTE) transmitido a la Administración Tributaria.</p>
+      <p>Este documento es una simulación con fines demostrativos. No constituye un DTE ni ha sido transmitido a la Administración Tributaria.</p>
     </div>
   `;
 

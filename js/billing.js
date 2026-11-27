@@ -20,6 +20,30 @@ export const TAX_CONFIG = {
   }
 };
 
+// --- Validadores de identificación (El Salvador) ---
+const onlyDigits = (value = '') => String(value).replace(/\D/g, '');
+
+/** DUI: 9 dígitos (8 + verificador módulo 10). */
+export function isValidDui(value) {
+  const d = onlyDigits(value);
+  if (d.length !== 9) return false;
+  const weights = [9, 8, 7, 6, 5, 4, 3, 2];
+  const sum = weights.reduce((acc, w, i) => acc + Number(d[i]) * w, 0);
+  return (10 - (sum % 10)) % 10 === Number(d[8]);
+}
+
+/** NIT: 14 dígitos, o DUI de 9 dígitos homologado para personas naturales. */
+export function isValidNit(value) {
+  const d = onlyDigits(value);
+  return d.length === 14 ? /^\d{14}$/.test(d) : isValidDui(d);
+}
+
+/** NRC: de 1 a 8 dígitos. */
+export function isValidNrc(value) {
+  const d = onlyDigits(value);
+  return d.length >= 1 && d.length <= 8;
+}
+
 /**
  * Calcula totales fiscales del carrito.
  * En CCF y Facturas salvadoreñas:
@@ -88,15 +112,19 @@ export function formatCurrency(amount) {
  * Genera correlativo fiscal formateado
  */
 export function generateVoucherNumber(docType, sequenceNumber) {
-  const prefix = docType === 'CCF' ? 'CCF-03' : 'FAC-01';
-  const padSeq = String(sequenceNumber).padStart(8, '0');
-  return `${prefix}-${padSeq}`;
+  const tipoDte = docType === 'CCF' ? '03' : '01';
+  const correlativo = String(sequenceNumber).padStart(15, '0');
+  return `DTE-${tipoDte}-M001P001-${correlativo}`;
 }
 
 /**
  * Genera UUID simulado para Sello de Recepción / Código de Generación DTE
  */
 export function generateDTEUUID() {
+  if (globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID().toUpperCase();
+  }
+  // Fallback solo para entornos sin crypto.randomUUID.
   return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {
     const r = (Math.random() * 16) | 0;
     const v = c === 'x' ? r : (r & 0x3) | 0x8;
@@ -116,9 +144,17 @@ export function validateCustomerData(docType, customer) {
     }
     if (!customer.nrc || !customer.nrc.trim()) {
       errors.push('El NRC (N° de Registro de Contribuyente) es obligatorio para Crédito Fiscal.');
+    } else if (!isValidNrc(customer.nrc)) {
+      errors.push('El NRC debe tener entre 1 y 8 dígitos numéricos.');
+    } else {
+      customer.nrc = onlyDigits(customer.nrc);
     }
     if (!customer.nit || !customer.nit.trim()) {
       errors.push('El NIT o DUI del contribuyente es obligatorio para Crédito Fiscal.');
+    } else if (!isValidNit(customer.nit)) {
+      errors.push('El NIT debe tener 14 dígitos o ser un DUI válido de 9 dígitos.');
+    } else {
+      customer.nit = onlyDigits(customer.nit);
     }
     if (!customer.giro || !customer.giro.trim()) {
       errors.push('El Giro comercial o actividad económica es obligatorio para Crédito Fiscal.');
@@ -128,11 +164,10 @@ export function validateCustomerData(docType, customer) {
     if (!customer.name || !customer.name.trim()) {
       customer.name = 'Cliente Mostrador / Consumidor Final';
     }
-    // Validación estricta de DUI si se proporciona: solo números, 8 o 9 dígitos
     if (customer.docNumber && customer.docNumber.trim()) {
-      const cleanDoc = customer.docNumber.replace(/\D/g, '');
-      if (cleanDoc.length < 8 || cleanDoc.length > 9) {
-        errors.push('El DUI del cliente debe contener exactamente 8 o 9 dígitos numéricos.');
+      const cleanDoc = onlyDigits(customer.docNumber);
+      if (!isValidDui(cleanDoc)) {
+        errors.push('El DUI del cliente debe tener 9 dígitos y un dígito verificador válido.');
       } else {
         customer.docNumber = cleanDoc;
       }
@@ -150,12 +185,14 @@ export function validateCustomerData(docType, customer) {
  * Convierte montos numéricos a texto formal para comprobantes fiscales
  */
 export function numberToWords(amount) {
-  const integerPart = Math.floor(amount);
-  const decimalPart = Math.round((amount - integerPart) * 100);
+  const [whole, cents = '00'] = roundCurrency(amount).toFixed(2).split('.');
+  const integerPart = Number(whole);
+  const decimalPart = Number(cents);
   const centsStr = `${String(decimalPart).padStart(2, '0')}/100 USD`;
 
   const words = convertIntegerToWords(integerPart);
-  return `${words} DÓLARES CON ${centsStr}`.toUpperCase();
+  const dollarWord = integerPart === 1 ? 'DÓLAR' : 'DÓLARES';
+  return `${words} ${dollarWord} CON ${centsStr}`.toUpperCase();
 }
 
 function convertIntegerToWords(n) {

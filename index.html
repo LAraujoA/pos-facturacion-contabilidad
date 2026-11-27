@@ -10,78 +10,12 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-  <!-- Tailwind CSS CDN -->
+  <!-- Tailwind CSS CDN + su configuración (debe ir en este orden) -->
   <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            brand: {
-              navy: '#0F3C6E',
-              dark: '#0A2544',
-              gold: '#C89D52',
-              pearl: '#EADCC1',
-              pearlLight: '#FDFBF7'
-            }
-          },
-          fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-            mono: ['"JetBrains Mono"', 'monospace']
-          }
-        }
-      }
-    };
-  </script>
+  <script src="./js/tailwind-config.js"></script>
 
-  <style>
-    /* Estilos de Impresión Profesional para Comprobante Fiscal */
-    @media print {
-      body * {
-        visibility: hidden;
-      }
-      #voucher-modal,
-      #voucher-modal * {
-        visibility: visible;
-      }
-      #voucher-modal {
-        position: absolute;
-        left: 0;
-        top: 0;
-        width: 100%;
-        background: white !important;
-        padding: 0 !important;
-        margin: 0 !important;
-        overflow: visible !important;
-      }
-      #voucher-modal-card {
-        box-shadow: none !important;
-        border: none !important;
-        max-width: 100% !important;
-        width: 100% !important;
-        padding: 0 !important;
-      }
-      .no-print {
-        display: none !important;
-      }
-    }
-
-    /* Scrollbar personalizada */
-    ::-webkit-scrollbar {
-      width: 6px;
-      height: 6px;
-    }
-    ::-webkit-scrollbar-track {
-      background: #f1f5f9;
-    }
-    ::-webkit-scrollbar-thumb {
-      background: #cbd5e1;
-      border-radius: 3px;
-    }
-    ::-webkit-scrollbar-thumb:hover {
-      background: #94a3b8;
-    }
-  </style>
+  <!-- Estilos propios (impresión del comprobante y scrollbar) -->
+  <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body class="h-full flex flex-col font-sans text-slate-800 antialiased overflow-hidden">
 
@@ -124,10 +58,10 @@
         <span class="font-mono text-brand-pearl font-bold">Caja 01</span>
       </div>
 
-      <!-- Estado DTE Hacienda -->
-      <div class="flex items-center gap-1.5 bg-emerald-950/60 text-emerald-400 border border-emerald-700/60 px-2.5 py-1 rounded-full text-[11px] font-semibold">
-        <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-        <span class="hidden sm:inline">DTE Hacienda:</span> En Línea
+      <!-- Estado DTE (simulado) -->
+      <div class="flex items-center gap-1.5 bg-amber-950/60 text-amber-300 border border-amber-700/60 px-2.5 py-1 rounded-full text-[11px] font-semibold">
+        <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+        <span class="hidden sm:inline">DTE:</span> Simulado
       </div>
 
       <!-- Reloj Digital -->
@@ -333,7 +267,7 @@
                   type="text"
                   inputmode="numeric"
                   maxlength="9"
-                  placeholder="DUI del Cliente (8 o 9 dígitos numéricos)"
+                  placeholder="DUI del Cliente (9 dígitos + verificador)"
                   class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-brand-navy font-mono"
                 />
               </div>
@@ -359,7 +293,7 @@
                 <input
                   id="cust-ccf-nit"
                   type="text"
-                  placeholder="NIT / DUI *"
+                  placeholder="NIT (14 dígitos) o DUI (9) *"
                   class="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-200 rounded-md focus:outline-none focus:ring-1 focus:ring-brand-navy font-mono"
                 />
               </div>
@@ -619,7 +553,7 @@
           <svg class="w-4 h-4 text-brand-gold" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
           </svg>
-          <span class="text-xs font-bold uppercase tracking-wide">Vista Previa de Comprobante Fiscal DTE</span>
+          <span class="text-xs font-bold uppercase tracking-wide">Vista Previa de Comprobante (Simulado)</span>
         </div>
         <div class="flex items-center gap-2">
           <button
