@@ -1,10 +1,8 @@
-/* ============================================================
-   PERLA DE ORIENTE - Esquema SQL Server
+/* PERLA DE ORIENTE - Esquema SQL Server
    POS + Facturación + Contabilidad (partida doble)
 
    Ejecutar con SSMS o:
-   sqlcmd -S localhost -U sa -P "TuPassword" -i db\schema.sql
-   ============================================================ */
+   sqlcmd -S localhost -U sa -P "TuPassword" -i db\schema.sql */
 
 IF DB_ID('PerlaDeOriente') IS NULL
 BEGIN
@@ -41,9 +39,7 @@ BEGIN
 END;
 GO
 
-/* ------------------------------------------------------------
-   1. Parámetros fiscales (fila única)
-   ------------------------------------------------------------ */
+/* 1. Parámetros fiscales (fila única) */
 CREATE TABLE dbo.ParametrosFiscales
 (
     Id                    INT NOT NULL,
@@ -75,9 +71,7 @@ VALUES
      N'+503 2661-8900', N'facturacion@perlaoriente.com.sv');
 GO
 
-/* ------------------------------------------------------------
-   2. Plan de cuentas
-   ------------------------------------------------------------ */
+/* 2. Plan de cuentas */
 CREATE TABLE dbo.CuentasContables
 (
     Codigo      VARCHAR(10)   NOT NULL,
@@ -110,9 +104,7 @@ INSERT dbo.CuentasContables (Codigo, SubCodigo, Nombre, SubNombre, Tipo, SaldoNo
  ('7102','710101',N'Gastos de Ventas',N'Gastos Comerciales','GASTOS','DEUDOR');
 GO
 
-/* ------------------------------------------------------------
-   3. Productos / inventario
-   ------------------------------------------------------------ */
+/* 3. Productos / inventario */
 CREATE TABLE dbo.Productos
 (
     ProductoId    INT IDENTITY(1,1) NOT NULL,
@@ -150,9 +142,7 @@ INSERT dbo.Productos (Codigo, Nombre, Descripcion, Categoria, PrecioBase, CostoU
  ('TEC-004',N'Aire Acondicionado Mini Split Inverter 12,000 BTU',N'SEER 18, gas R410A, filtro antibacterial',N'Tecnología',439.00,329.25,6,N'5 años en compresor, 1 año en tarjeta');
 GO
 
-/* ------------------------------------------------------------
-   4. Clientes
-   ------------------------------------------------------------ */
+/* 4. Clientes */
 CREATE TABLE dbo.Clientes
 (
     ClienteId           INT IDENTITY(1,1) NOT NULL,
@@ -181,9 +171,7 @@ INSERT dbo.Clientes (Nombre, RazonSocial, Nit, Nrc, Giro, Direccion, EsGranContr
  (NULL, N'Distribuidora Electrohogar La Unión, S.A. de C.V.', '06141807261015', '2543210', N'Comercio general', N'San Miguel, El Salvador', 1);
 GO
 
-/* ------------------------------------------------------------
-   5. Secuencias de comprobantes (reinicio anual)
-   ------------------------------------------------------------ */
+/* 5. Secuencias de comprobantes (reinicio anual) */
 CREATE TABLE dbo.SecuenciasComprobantes
 (
     TipoDte           CHAR(2) NOT NULL,
@@ -202,10 +190,7 @@ INSERT dbo.SecuenciasComprobantes (TipoDte, Establecimiento, PuntoVenta, Anio, U
  ('03','M001','P001',YEAR(GETDATE()),0);
 GO
 
-/* ------------------------------------------------------------
-   6. Ventas
-   NumeroControl = DTE-01-M001P001-000000000000001
-   ------------------------------------------------------------ */
+/* 6. Ventas. NumeroControl = DTE-01-M001P001-000000000000001 */
 CREATE TABLE dbo.Ventas
 (
     VentaId         BIGINT IDENTITY(1,1) NOT NULL,
@@ -240,9 +225,7 @@ GO
 CREATE INDEX IX_Ventas_Fecha ON dbo.Ventas(FechaEmision DESC);
 GO
 
-/* ------------------------------------------------------------
-   7. Detalle de ventas (snapshots de precio y costo)
-   ------------------------------------------------------------ */
+/* 7. Detalle de ventas (snapshots de precio y costo) */
 CREATE TABLE dbo.VentaDetalles
 (
     VentaDetalleId BIGINT IDENTITY(1,1) NOT NULL,
@@ -261,9 +244,7 @@ CREATE TABLE dbo.VentaDetalles
 );
 GO
 
-/* ------------------------------------------------------------
-   8. Libro Diario y líneas (partida doble)
-   ------------------------------------------------------------ */
+/* 8. Libro Diario y líneas (partida doble) */
 CREATE TABLE dbo.AsientosContables
 (
     AsientoId     BIGINT IDENTITY(1,1) NOT NULL,
@@ -297,9 +278,7 @@ CREATE TABLE dbo.AsientoLineas
 );
 GO
 
-/* ------------------------------------------------------------
-   9. Movimientos de inventario (auditoría)
-   ------------------------------------------------------------ */
+/* 9. Movimientos de inventario (auditoría) */
 CREATE TABLE dbo.MovimientosInventario
 (
     MovimientoId   BIGINT IDENTITY(1,1) NOT NULL,
@@ -316,9 +295,7 @@ CREATE TABLE dbo.MovimientosInventario
 );
 GO
 
-/* ------------------------------------------------------------
-   10. Procedure: registrar venta completa en UNA transacción
-   ------------------------------------------------------------ */
+/* 10. Procedure: registrar venta completa en UNA transacción */
 CREATE PROCEDURE dbo.sp_RegistrarVenta
     @TipoDte      CHAR(2),
     @ClienteId    INT,

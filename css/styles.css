@@ -1,7 +1,5 @@
-/* ============================================================
-   Perla de Oriente — estilos propios
-   Se cargan DESPUÉS de Tailwind CDN y de tailwind-config.js.
-   ============================================================ */
+/* Perla de Oriente — estilos propios.
+   Se cargan DESPUÉS de Tailwind CDN y de tailwind-config.js. */
 
 :root {
   --paper: #f3ede4;
@@ -24,7 +22,7 @@ body {
   background-size: 22px 22px;
 }
 
-/* --- Estructura de paneles ---------------------------------- */
+/* Estructura de paneles */
 .app-panel {
   background: #fff;
   border: 1px solid var(--line);
@@ -97,7 +95,7 @@ body {
   border-color: rgba(180, 99, 47, 0.45);
 }
 
-/* --- Interacción -------------------------------------------- */
+/* Interacción */
 :focus-visible {
   outline: 2px solid var(--clay);
   outline-offset: 2px;
