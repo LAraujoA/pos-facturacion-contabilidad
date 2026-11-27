@@ -1,0 +1,9 @@
+# Dependencias y secretos de la API
+node_modules/
+server/.env
+.env
+*.log
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db

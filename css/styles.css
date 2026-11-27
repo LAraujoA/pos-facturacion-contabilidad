@@ -1,4 +1,139 @@
-/* Estilos de Impresión Profesional para Comprobante Fiscal */
+/* ============================================================
+   Perla de Oriente — estilos propios
+   Se cargan DESPUÉS de Tailwind CDN y de tailwind-config.js.
+   ============================================================ */
+
+:root {
+  --paper: #f3ede4;
+  --ink: #1f2d38;
+  --line: #dcd0c0;
+  --clay: #b4632f;
+  --moss: #356b4e;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html,
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+/* Fondo con textura muy sutil: evita el "lienzo en blanco" de dashboard */
+body {
+  background-image: radial-gradient(rgba(31, 45, 56, 0.035) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
+
+/* --- Estructura de paneles ---------------------------------- */
+.app-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 1px 2px rgba(31, 45, 56, 0.05), 0 14px 30px -22px rgba(31, 45, 56, 0.45);
+  overflow: hidden;
+}
+
+.app-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid var(--line);
+  background: linear-gradient(180deg, #fff 0%, #faf6f0 100%);
+}
+
+.app-icon-tile {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  background: #efe6d8;
+  color: var(--clay);
+}
+
+.app-inset {
+  background: #faf6f0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.app-num {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Barra de acento en el ítem activo del menú */
+.app-nav-active {
+  position: relative;
+}
+.app-nav-active::before {
+  content: '';
+  position: absolute;
+  left: 0;
+  top: 9px;
+  bottom: 9px;
+  width: 3px;
+  border-radius: 0 3px 3px 0;
+  background: var(--clay);
+}
+
+/* Cabecera de tabla consistente */
+.app-table-head {
+  background: #f3ede4;
+  color: rgba(31, 45, 56, 0.7);
+  border-bottom: 1px solid var(--line);
+}
+
+/* Tarjeta de producto con elevación suave */
+.app-card {
+  transition: transform 180ms var(--ease-out), box-shadow 180ms var(--ease-out),
+    border-color 180ms var(--ease-out);
+}
+.app-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 10px 28px -16px rgba(31, 45, 56, 0.5);
+  border-color: rgba(180, 99, 47, 0.45);
+}
+
+/* --- Interacción -------------------------------------------- */
+:focus-visible {
+  outline: 2px solid var(--clay);
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled),
+[role='button']:active:not(:disabled) {
+  transform: scale(0.98);
+  transition: transform 120ms var(--ease-out);
+}
+
+button:not(:disabled),
+[role='button']:not(:disabled) {
+  transition-property: background-color, border-color, color, box-shadow, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+/* Scrollbar en tono papel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #d8cdbd;
+  border-radius: 999px;
+  border: 2px solid var(--paper);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #c4b5a1;
+}
+
+/* Impresión del comprobante: solo el modal, sin decoración */
 @media print {
   body * {
     visibility: hidden;
@@ -29,18 +164,18 @@
   }
 }
 
-/* Scrollbar personalizada */
-::-webkit-scrollbar {
-  width: 6px;
-  height: 6px;
-}
-::-webkit-scrollbar-track {
-  background: #f1f5f9;
-}
-::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
-  border-radius: 3px;
-}
-::-webkit-scrollbar-thumb:hover {
-  background: #94a3b8;
+/* Movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled),
+  [role='button']:active:not(:disabled),
+  .app-card:hover {
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
 }

@@ -14,6 +14,7 @@ import {
   numberToWords
 } from './billing.js';
 import { createJournalEntry, calculateLedgerTotals } from './accounting.js';
+import { api } from './api.js';
 
 // Claves de almacenamiento local
 const STORAGE_KEYS = {
@@ -33,6 +34,7 @@ class AppState {
     this.searchQuery = '';
     this.docType = 'FAC'; // 'FAC' o 'CCF'
     this.applyRetention = false;
+    this.paymentMethod = 'cash'; // 'cash' | 'card' | 'credit'
 
     this.customer = {
       name: '',
@@ -128,21 +130,68 @@ class AppState {
 
       renderAll();
       showToast('Datos reiniciados con éxito.', 'info');
+      syncFromApi({ silent: true });
     }
   }
 }
 
 const state = new AppState();
 
+function setApiStatus(online) {
+  const el = document.getElementById('api-status');
+  if (!el) return;
+  const dot = el.querySelector('span');
+  const label = el.lastElementChild;
+  if (dot) dot.className = `w-2 h-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-white/40'}`;
+  if (label) label.textContent = online ? 'API en línea' : 'API local';
+}
+
+// Trae catálogo, ventas y asientos desde SQL Server. Si falla, sigue con localStorage.
+async function syncFromApi({ silent = false } = {}) {
+  if (!api.enabled) {
+    setApiStatus(false);
+    return false;
+  }
+
+  try {
+    const [products, sales, journalEntries] = await Promise.all([
+      api.getProducts(),
+      api.getSales(),
+      api.getJournal()
+    ]);
+
+    state.products = products;
+    state.sales = sales;
+    state.journalEntries = journalEntries;
+    state.saveProducts();
+    state.saveSales();
+    state.saveJournal();
+
+    api.online = true;
+    setApiStatus(true);
+    renderAll();
+    return true;
+  } catch (error) {
+    api.online = false;
+    setApiStatus(false);
+    if (!silent) showToast('API no disponible; se usa el modo local.', 'warning');
+    return false;
+  }
+}
+
 // --- INICIALIZACIÓN Y EVENT LISTENERS ---
-document.addEventListener('DOMContentLoaded', () => {
+document.addEventListener('DOMContentLoaded', async () => {
   initLiveClock();
   initNavigation();
   initSearchAndFilters();
   initCustomerForm();
   initModalEvents();
 
+  const connected = await syncFromApi({ silent: true });
   renderAll();
+  if (!connected && api.enabled) {
+    showToast('API no disponible: el POS sigue en modo demostración local.', 'warning');
+  }
 });
 
 function initLiveClock() {
@@ -184,11 +233,9 @@ export function switchTab(tabName) {
   document.querySelectorAll('[data-nav-tab]').forEach(btn => {
     const isCurrent = btn.getAttribute('data-nav-tab') === tabName;
     if (isCurrent) {
-      btn.classList.add('bg-brand-navy', 'text-brand-pearl', 'font-semibold', 'shadow-sm');
-      btn.classList.remove('text-slate-300', 'hover:bg-slate-800');
+      btn.className = 'app-nav-active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left bg-white/10 text-white border border-white/10';
     } else {
-      btn.classList.remove('bg-brand-navy', 'text-brand-pearl', 'font-semibold', 'shadow-sm');
-      btn.classList.add('text-slate-300', 'hover:bg-slate-800');
+      btn.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs text-white/60 hover:bg-white/10 hover:text-white text-left border border-transparent';
     }
   });
 
@@ -225,10 +272,10 @@ function initSearchAndFilters() {
   if (categoryContainer) {
     categoryContainer.innerHTML = CATEGORIES.map(cat => `
       <button
-        class="category-pill px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 ${
+        class="category-pill px-3 py-1.5 rounded-full text-xs font-medium ${
           state.selectedCategory === cat
-            ? 'bg-brand-navy text-white shadow-sm'
-            : 'bg-white text-slate-600 border border-slate-200 hover:border-brand-navy'
+            ? 'bg-white text-ink shadow-sm border border-line'
+            : 'bg-transparent text-ink/60 border border-line hover:border-clay/40 hover:text-ink'
         }"
         data-category="${cat}"
       >
@@ -244,9 +291,9 @@ function initSearchAndFilters() {
       document.querySelectorAll('.category-pill').forEach(b => {
         const isCurrent = b.getAttribute('data-category') === state.selectedCategory;
         if (isCurrent) {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 bg-brand-navy text-white shadow-sm';
+          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-white text-ink shadow-sm border border-line';
         } else {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium transition-all duration-150 bg-white text-slate-600 border border-slate-200 hover:border-brand-navy';
+          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-transparent text-ink/60 border border-line hover:border-clay/40 hover:text-ink';
         }
       });
 
@@ -275,18 +322,14 @@ function initCustomerForm() {
     }
 
     if (state.docType === 'CCF') {
-      docTypeCcf.classList.add('bg-brand-navy', 'text-white', 'shadow-sm');
-      docTypeCcf.classList.remove('bg-white', 'text-slate-700');
-      docTypeFac.classList.remove('bg-brand-navy', 'text-white', 'shadow-sm');
-      docTypeFac.classList.add('bg-white', 'text-slate-700');
+      docTypeCcf.className = 'py-1.5 px-2 rounded-lg text-center bg-white text-ink shadow-sm border border-line';
+      docTypeFac.className = 'py-1.5 px-2 rounded-lg text-center text-ink/60 hover:text-ink';
 
       ccfFields.classList.remove('hidden');
       facFields.classList.add('hidden');
     } else {
-      docTypeFac.classList.add('bg-brand-navy', 'text-white', 'shadow-sm');
-      docTypeFac.classList.remove('bg-white', 'text-slate-700');
-      docTypeCcf.classList.remove('bg-brand-navy', 'text-white', 'shadow-sm');
-      docTypeCcf.classList.add('bg-white', 'text-slate-700');
+      docTypeFac.className = 'py-1.5 px-2 rounded-lg text-center bg-white text-ink shadow-sm border border-line';
+      docTypeCcf.className = 'py-1.5 px-2 rounded-lg text-center text-ink/60 hover:text-ink';
 
       facFields.classList.remove('hidden');
       ccfFields.classList.add('hidden');
@@ -309,6 +352,14 @@ function initCustomerForm() {
     retentionSwitch.addEventListener('change', e => {
       state.applyRetention = e.target.checked;
       renderCartTotals();
+    });
+  }
+
+  const paymentSelect = document.getElementById('payment-method');
+  if (paymentSelect) {
+    state.paymentMethod = paymentSelect.value;
+    paymentSelect.addEventListener('change', e => {
+      state.paymentMethod = e.target.value;
     });
   }
 
@@ -412,12 +463,12 @@ function renderPosCatalog() {
 
   if (filtered.length === 0) {
     container.innerHTML = `
-      <div class="col-span-full py-12 text-center text-slate-400">
-        <svg class="w-12 h-12 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div class="col-span-full py-12 text-center text-ink/50">
+        <svg class="w-12 h-12 mx-auto mb-3 text-ink/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
         </svg>
-        <p class="font-medium text-slate-600">No se encontraron productos coincidentes</p>
-        <p class="text-xs text-slate-400 mt-1">Prueba con otra categoría o término de búsqueda.</p>
+        <p class="font-medium text-ink/70">No encontramos ese producto</p>
+        <p class="text-xs text-ink/50 mt-1">Prueba con otro nombre o categoría.</p>
       </div>
     `;
     return;
@@ -433,58 +484,51 @@ function renderPosCatalog() {
     const iconSvg = getProductIcon(p.icon);
 
     return `
-      <div class="bg-white rounded-xl border border-slate-200 hover:border-brand-navy hover:shadow-md transition-all duration-200 p-4 flex flex-col justify-between group ${
+      <article class="app-card bg-white rounded-2xl border border-line overflow-hidden flex flex-col group ${
         isOutOfStock ? 'opacity-60 pointer-events-none' : ''
       }">
-        <div>
-          <!-- Icono / Imagen y Badges -->
-          <div class="h-28 w-full rounded-lg bg-gradient-to-br from-slate-50 to-slate-100 flex items-center justify-center mb-3 relative overflow-hidden border border-slate-100">
-            <div class="text-brand-navy group-hover:scale-110 transition-transform duration-200">
-              ${iconSvg}
-            </div>
-            <span class="absolute top-2 right-2 text-[10px] font-bold px-2 py-0.5 rounded-full ${
-              isOutOfStock
-                ? 'bg-rose-500 text-white'
-                : availableStock <= 2
-                ? 'bg-amber-500 text-white animate-pulse'
-                : 'bg-emerald-600 text-white'
-            }">
-              ${isOutOfStock ? 'Agotado' : `Stock: ${availableStock}`}
-            </span>
-            <span class="absolute bottom-2 left-2 text-[10px] font-mono text-slate-500 bg-white/90 px-1.5 py-0.5 rounded border border-slate-200">
-              ${p.code}
-            </span>
+        <div class="relative h-28 m-2.5 rounded-xl bg-brand-pearlLight border border-line flex items-center justify-center overflow-hidden">
+          <div class="text-brand-navy group-hover:scale-105 transition-transform duration-200">
+            ${iconSvg}
           </div>
-
-          <div class="flex items-center gap-1.5 mb-1">
-            <span class="text-[10px] uppercase tracking-wider font-semibold text-brand-gold bg-amber-50 px-2 py-0.5 rounded border border-amber-200/60">
-              ${p.category}
-            </span>
-          </div>
-
-          <h3 class="text-sm font-semibold text-slate-800 line-clamp-2 leading-tight title-hover" title="${p.name}">
-            ${p.name}
-          </h3>
-          <p class="text-xs text-slate-500 mt-1 line-clamp-2">${p.description}</p>
+          <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
+            isOutOfStock
+              ? 'bg-rose-500 text-white'
+              : availableStock <= 2
+              ? 'bg-clay text-white'
+              : 'bg-moss text-white'
+          }">
+            ${isOutOfStock ? 'Agotado' : `${availableStock} disponibles`}
+          </span>
+          <span class="absolute bottom-2 left-2 text-[10px] font-mono text-ink/50 bg-white/90 px-1.5 py-0.5 rounded-md">
+            ${p.code}
+          </span>
         </div>
 
-        <div class="mt-3 pt-3 border-t border-slate-100">
-          <div class="flex items-baseline justify-between mb-2">
+        <div class="px-4 pb-3 flex-1">
+          <span class="inline-block text-[10px] font-semibold text-clay bg-clay/10 px-2 py-0.5 rounded-md mb-1.5">
+            ${p.category}
+          </span>
+          <h3 class="text-sm font-bold text-ink line-clamp-2 leading-tight" title="${p.name}">${p.name}</h3>
+          <p class="text-[11px] text-ink/55 mt-1 line-clamp-2">${p.description}</p>
+        </div>
+
+        <div class="mx-2.5 mb-2.5 app-inset p-2.5">
+          <div class="flex items-baseline justify-between gap-2">
             <div>
-              <span class="text-[10px] text-slate-400 block leading-none">Base Neta</span>
-              <span class="text-sm font-bold font-mono text-slate-700">${formatCurrency(p.price)}</span>
+              <span class="text-[10px] text-ink/50 block">Neto</span>
+              <span class="text-xs font-semibold font-mono text-ink/75 app-num">${formatCurrency(p.price)}</span>
             </div>
             <div class="text-right">
-              <span class="text-[10px] text-brand-navy font-semibold block leading-none">Con IVA (13%)</span>
-              <span class="text-base font-extrabold font-mono text-brand-navy">${formatCurrency(priceWithIva)}</span>
+              <span class="text-[10px] text-clay font-semibold block">Con IVA</span>
+              <span class="text-base font-bold font-mono text-ink app-num">${formatCurrency(priceWithIva)}</span>
             </div>
           </div>
-
           <button
-            class="w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-all duration-150 ${
+            class="mt-2.5 w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
               isOutOfStock
-                ? 'bg-slate-200 text-slate-400 cursor-not-allowed'
-                : 'bg-brand-navy hover:bg-brand-dark text-white active:scale-95 shadow-sm hover:shadow'
+                ? 'bg-brand-pearl text-ink/40 cursor-not-allowed'
+                : 'bg-brand-navy hover:bg-brand-dark text-white'
             }"
             onclick="window.addToCart('${p.id}')"
             ${isOutOfStock ? 'disabled' : ''}
@@ -492,20 +536,22 @@ function renderPosCatalog() {
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
             </svg>
-            <span>${isOutOfStock ? 'Sin Existencias' : 'Agregar al Ticket'}</span>
+            <span>${isOutOfStock ? 'Sin stock' : 'Agregar al ticket'}</span>
           </button>
         </div>
-      </div>
+      </article>
     `;
   }).join('');
 }
 
 // --- CARRITO DE COMPRAS ---
+const sameId = (a, b) => String(a) === String(b);
+
 window.addToCart = function(productId) {
-  const product = state.products.find(p => p.id === productId);
+  const product = state.products.find(p => sameId(p.id, productId));
   if (!product) return;
 
-  const existing = state.cart.find(item => item.id === productId);
+  const existing = state.cart.find(item => sameId(item.id, productId));
   if (existing) {
     if (existing.quantity >= product.stock) {
       showToast(`No puedes agregar más de ${product.stock} unidades de este producto.`, 'warning');
@@ -529,8 +575,8 @@ window.addToCart = function(productId) {
 };
 
 window.updateCartQty = function(productId, delta) {
-  const item = state.cart.find(i => i.id === productId);
-  const product = state.products.find(p => p.id === productId);
+  const item = state.cart.find(i => sameId(i.id, productId));
+  const product = state.products.find(p => sameId(p.id, productId));
   if (!item || !product) return;
 
   const newQty = item.quantity + delta;
@@ -549,7 +595,7 @@ window.updateCartQty = function(productId, delta) {
 };
 
 window.removeFromCart = function(productId) {
-  state.cart = state.cart.filter(i => i.id !== productId);
+  state.cart = state.cart.filter(i => !sameId(i.id, productId));
   renderCart();
   renderPosCatalog();
 };
@@ -564,12 +610,12 @@ function renderCart() {
 
   if (state.cart.length === 0) {
     container.innerHTML = `
-      <div class="h-48 flex flex-col items-center justify-center text-slate-400 text-center px-4">
-        <svg class="w-12 h-12 mb-2 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div class="h-48 flex flex-col items-center justify-center text-ink/50 text-center px-4">
+        <svg class="w-12 h-12 mb-2 text-ink/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path>
         </svg>
-        <p class="text-xs font-semibold text-slate-600">Ticket Vacío</p>
-        <p class="text-[11px] text-slate-400 mt-0.5">Selecciona productos del catálogo a la izquierda para armar la factura.</p>
+        <p class="text-sm font-semibold text-ink/70">Ticket vacío</p>
+        <p class="text-xs text-ink/50 mt-1">Elige productos a la izquierda para empezar.</p>
       </div>
     `;
     renderCartTotals();
@@ -581,30 +627,29 @@ function renderCart() {
     const lineTotalWithIva = lineTotalNet * (1 + TAX_CONFIG.IVA_RATE);
 
     return `
-      <div class="flex items-center justify-between p-2.5 rounded-lg bg-slate-50 border border-slate-200/80 hover:border-slate-300 transition-colors">
+      <div class="flex items-center justify-between p-2.5 rounded-xl bg-brand-pearlLight border border-line">
         <div class="flex-1 pr-2 min-w-0">
           <div class="flex items-center gap-1.5">
-            <span class="text-[10px] font-mono text-slate-500 font-bold">${item.code}</span>
-            <span class="text-[10px] text-brand-gold font-medium uppercase truncate">${item.category}</span>
+            <span class="text-[11px] font-mono text-ink/50 font-semibold">${item.code}</span>
+            <span class="text-[11px] text-clay font-medium truncate">${item.category}</span>
           </div>
-          <p class="text-xs font-semibold text-slate-800 truncate" title="${item.name}">${item.name}</p>
-          <div class="text-[11px] text-slate-500 font-mono mt-0.5">
-            ${formatCurrency(item.price)} net c/u · <span class="font-medium text-brand-navy">${formatCurrency(lineTotalWithIva)} c/IVA</span>
+          <p class="text-xs font-semibold text-ink truncate" title="${item.name}">${item.name}</p>
+          <div class="text-[11px] text-ink/60 font-mono mt-0.5">
+            ${formatCurrency(item.price)} c/u · <span class="font-semibold text-ink">${formatCurrency(lineTotalWithIva)} c/IVA</span>
           </div>
         </div>
 
-        <!-- Controles de Cantidad -->
-        <div class="flex items-center gap-1.5 bg-white border border-slate-200 rounded-md px-1 py-0.5">
+        <div class="flex items-center gap-1 bg-white border border-line rounded-lg px-1 py-0.5">
           <button
-            class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-rose-600 hover:bg-slate-100 rounded text-xs font-bold"
+            class="w-7 h-7 flex items-center justify-center text-ink/60 hover:text-clay hover:bg-brand-pearl rounded-lg text-sm font-semibold"
             onclick="window.updateCartQty('${item.id}', -1)"
             title="Reducir"
           >
-            -
+            −
           </button>
-          <span class="w-6 text-center text-xs font-bold font-mono text-slate-800">${item.quantity}</span>
+          <span class="w-6 text-center text-xs font-bold font-mono text-ink">${item.quantity}</span>
           <button
-            class="w-5 h-5 flex items-center justify-center text-slate-500 hover:text-emerald-600 hover:bg-slate-100 rounded text-xs font-bold"
+            class="w-7 h-7 flex items-center justify-center text-ink/60 hover:text-moss hover:bg-moss/10 rounded-lg text-sm font-semibold"
             onclick="window.updateCartQty('${item.id}', 1)"
             title="Aumentar"
           >
@@ -612,11 +657,10 @@ function renderCart() {
           </button>
         </div>
 
-        <!-- Botón Eliminar -->
         <button
-          class="ml-2 text-slate-400 hover:text-rose-600 p-1 rounded hover:bg-rose-50 transition-colors"
+          class="ml-2 text-ink/40 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50"
           onclick="window.removeFromCart('${item.id}')"
-          title="Eliminar ítem"
+          title="Eliminar producto"
         >
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
@@ -660,97 +704,153 @@ function renderCartTotals() {
 }
 
 // --- PROCESAR VENTA / CHECKOUT ---
-function processCheckout() {
+async function processCheckout() {
   if (state.cart.length === 0) {
     showToast('El ticket no contiene artículos para facturar.', 'warning');
     return;
   }
 
-  // Validaciones del cliente
   const validation = validateCustomerData(state.docType, { ...state.customer });
   if (!validation.isValid) {
     showToast(validation.errors[0], 'error');
     return;
   }
 
-  // Comprobar inventario antes de descontar
   for (const item of state.cart) {
-    const prod = state.products.find(p => p.id === item.id);
+    const prod = state.products.find(p => sameId(p.id, item.id));
     if (!prod || prod.stock < item.quantity) {
       showToast(`Stock insuficiente para "${item.name}". Disponible: ${prod ? prod.stock : 0}`, 'error');
       return;
     }
   }
 
-  // 1. Descontar inventario
-  state.cart.forEach(item => {
-    const prod = state.products.find(p => p.id === item.id);
-    if (prod) {
-      prod.stock -= item.quantity;
-    }
-  });
-  state.saveProducts();
+  const checkoutBtn = document.getElementById('btn-checkout');
+  if (checkoutBtn) checkoutBtn.disabled = true;
 
-  // 2. Correlativo y códigos DTE
-  const seqNumber = state.docType === 'CCF' ? state.seqCcf : state.seqFac;
-  const voucherNumber = generateVoucherNumber(state.docType, seqNumber);
-  const dteUUID = generateDTEUUID();
-
-  if (state.docType === 'CCF') {
-    state.seqCcf++;
-  } else {
-    state.seqFac++;
-  }
-  state.saveSequences();
-
-  // 3. Totales (la retención 1% solo aplica a Crédito Fiscal)
+  const tipoDte = state.docType === 'CCF' ? '03' : '01';
   const applyRetention = state.docType === 'CCF' && state.applyRetention;
-  const totals = calculateInvoiceTotals(state.cart, applyRetention);
+  const localTotals = calculateInvoiceTotals(state.cart, applyRetention);
+  const customerData = validation.sanitizedCustomer;
 
-  // 4. Crear objeto de Venta
-  const sale = {
-    id: `sale-${Date.now()}`,
-    voucherNumber,
-    dteUUID,
-    docType: state.docType,
-    customer: validation.sanitizedCustomer,
-    items: [...totals.items],
-    totals,
-    timestamp: new Date().toISOString()
-  };
+  let created = null;
+  let sale = null;
 
-  state.sales.unshift(sale);
-  state.saveSales();
+  try {
+    if (api.enabled) {
+      try {
+        const cliente = await api.createCustomer({
+          tipoDte,
+          nombre: customerData.name,
+          razonSocial: customerData.businessName,
+          dui: customerData.docNumber,
+          nit: customerData.nit,
+          nrc: customerData.nrc,
+          giro: customerData.giro,
+          direccion: customerData.address,
+          esGranContribuyente: applyRetention
+        });
 
-  // 5. Generar Partida Contable en Libro Diario
-  const entryNumber = state.journalEntries.length + 1;
-  const journalEntry = createJournalEntry(sale, entryNumber);
-  state.journalEntries.unshift(journalEntry);
-  state.saveJournal();
+        created = await api.createSale({
+          tipoDte,
+          clienteId: cliente.clienteId,
+          formaPago: state.paymentMethod,
+          plazoCredito: state.paymentMethod === 'credit' ? '15 días' : null,
+          esSimulado: true,
+          items: state.cart.map(item => ({
+            productoId: item.productoId ?? Number(item.id),
+            cantidad: item.quantity
+          }))
+        });
 
-  // 6. Resetear carrito y formulario
-  state.cart = [];
-  state.customer = {
-    name: '',
-    docNumber: '',
-    businessName: '',
-    nrc: '',
-    nit: '',
-    giro: '',
-    address: ''
-  };
+        try {
+          sale = await api.getSale(created.ventaId);
+        } catch (detailError) {
+          console.warn('[API] No se pudo leer el detalle de la venta.', detailError);
+        }
+      } catch (apiError) {
+        console.warn('[API] No disponible al facturar; se usa modo local.', apiError);
+        api.online = false;
+        setApiStatus(false);
+        showToast('API no disponible: la venta se guardó solo en este equipo.', 'warning');
+      }
+    }
 
-  // Limpiar campos del DOM
-  ['cust-fac-name', 'cust-fac-doc', 'cust-ccf-name', 'cust-ccf-nrc', 'cust-ccf-nit', 'cust-ccf-giro', 'cust-ccf-address'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.value = '';
-  });
+    if (!sale) {
+      const persistLocally = !created;
 
-  renderAll();
-  showToast(`Venta confirmada con éxito. Comprobante: ${voucherNumber}`, 'success');
+      if (persistLocally) {
+        state.cart.forEach(item => {
+          const prod = state.products.find(p => sameId(p.id, item.id));
+          if (prod) prod.stock -= item.quantity;
+        });
+        state.saveProducts();
+      }
 
-  // 7. Abrir modal con comprobante emitido
-  openVoucherModal(sale);
+      let voucherNumber = created?.numeroControl;
+      if (!voucherNumber) {
+        const seqNumber = state.docType === 'CCF' ? state.seqCcf : state.seqFac;
+        voucherNumber = generateVoucherNumber(state.docType, seqNumber);
+        if (persistLocally) {
+          if (state.docType === 'CCF') state.seqCcf++;
+          else state.seqFac++;
+          state.saveSequences();
+        }
+      }
+
+      sale = {
+        id: `sale-${Date.now()}`,
+        ventaId: created?.ventaId,
+        voucherNumber,
+        dteUUID: generateDTEUUID(),
+        docType: state.docType,
+        paymentMethod: state.paymentMethod,
+        customer: customerData,
+        items: localTotals.items,
+        totals: localTotals,
+        timestamp: new Date().toISOString()
+      };
+
+      if (persistLocally) {
+        state.sales.unshift(sale);
+        state.saveSales();
+
+        const entryNumber = state.journalEntries.length + 1;
+        const journalEntry = createJournalEntry(sale, entryNumber);
+        state.journalEntries.unshift(journalEntry);
+        state.saveJournal();
+      }
+    }
+
+    state.cart = [];
+    state.customer = {
+      name: '',
+      docNumber: '',
+      businessName: '',
+      nrc: '',
+      nit: '',
+      giro: '',
+      address: ''
+    };
+    const paymentSelect = document.getElementById('payment-method');
+    if (paymentSelect) paymentSelect.value = state.paymentMethod;
+
+    ['cust-fac-name', 'cust-fac-doc', 'cust-ccf-name', 'cust-ccf-nrc', 'cust-ccf-nit', 'cust-ccf-giro', 'cust-ccf-address'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) el.value = '';
+    });
+
+    if (created) {
+      await syncFromApi({ silent: true });
+      sale = state.sales.find(s => sameId(s.ventaId, created.ventaId)) || sale;
+    }
+
+    renderAll();
+    showToast(`Venta confirmada. Comprobante: ${sale.voucherNumber}`, 'success');
+    openVoucherModal(sale);
+  } finally {
+    if (checkoutBtn) checkoutBtn.disabled = false;
+    renderCartTotals();
+  }
 }
 
 // --- MÓDULO 2: LIBRO DIARIO CONTABLE ---
@@ -771,17 +871,17 @@ function renderAccountingView() {
 
   if (summaryBadge) {
     if (ledgerSummary.entryCount === 0) {
-      summaryBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-xs font-semibold bg-slate-100 text-slate-600">Sin Movimientos</span>`;
+      summaryBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-xs font-medium bg-brand-pearl text-ink/60">Sin movimientos</span>`;
     } else if (ledgerSummary.allBalanced) {
       summaryBadge.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800 border border-emerald-300">
-          <span class="w-2 h-2 rounded-full bg-emerald-500"></span> Sumas Iguales Cuadradas (Debe === Haber)
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-moss/10 text-moss border border-moss/20">
+          <span class="w-2 h-2 rounded-full bg-moss"></span> Cuadrado: debe = haber
         </span>
       `;
     } else {
       summaryBadge.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-300">
-          <span class="w-2 h-2 rounded-full bg-rose-500"></span> Descuadre Contable: ${formatCurrency(ledgerSummary.difference)}
+        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
+          <span class="w-2 h-2 rounded-full bg-rose-500"></span> Descuadre: ${formatCurrency(ledgerSummary.difference)}
         </span>
       `;
     }
@@ -789,13 +889,13 @@ function renderAccountingView() {
 
   if (state.journalEntries.length === 0) {
     container.innerHTML = `
-      <div class="py-16 text-center text-slate-400 bg-white rounded-xl border border-slate-200">
-        <svg class="w-14 h-14 mx-auto mb-3 text-slate-300" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+      <div class="py-16 text-center text-ink/50 bg-white rounded-2xl border border-line">
+        <svg class="w-14 h-14 mx-auto mb-3 text-ink/25" fill="none" stroke="currentColor" viewBox="0 0 24 24">
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
         </svg>
-        <p class="text-base font-semibold text-slate-600">Aún no se han generado asientos contables</p>
-        <p class="text-xs text-slate-400 mt-1 max-w-md mx-auto">
-          Cada venta realizada en el Terminal POS generará automáticamente su respectiva partida de diario en partida doble con desglose de IVA y Efectivo.
+        <p class="text-base font-semibold text-ink/70">Acá aparecerán los asientos</p>
+        <p class="text-xs text-ink/50 mt-1 max-w-md mx-auto">
+          Cuando factures desde el POS, cada venta genera su partida doble con el IVA y el efectivo desglosados.
         </p>
       </div>
     `;
@@ -809,17 +909,17 @@ function renderAccountingView() {
     });
 
     return `
-      <div class="bg-white rounded-xl border border-slate-200 overflow-hidden shadow-sm hover:border-brand-navy transition-all duration-150">
-        <!-- Cabecera de la Partida -->
-        <div class="bg-slate-50 border-b border-slate-200 px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+      <div class="app-panel hover:border-clay/40">
+        <!-- Cabecera de la partida -->
+        <div class="app-panel-head flex-wrap justify-between">
           <div class="flex items-center gap-3">
-            <span class="px-2.5 py-1 rounded-md text-xs font-extrabold bg-brand-navy text-brand-pearl font-mono">
-              PARTIDA N° ${String(entry.entryNumber).padStart(4, '0')}
+            <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-ink border border-line font-mono">
+              Partida ${String(entry.entryNumber).padStart(4, '0')}
             </span>
-            <span class="text-xs text-slate-500 font-medium">
+            <span class="text-xs text-ink/55 font-medium">
               ${formattedDate}
             </span>
-            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-blue-50 text-brand-navy border border-blue-200">
+            <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-brand-navy/10 text-brand-navy border border-brand-navy/20">
               Ref: ${entry.voucherNumber}
             </span>
           </div>
@@ -827,7 +927,7 @@ function renderAccountingView() {
           <div>
             ${
               entry.isBalanced
-                ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
+                ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-moss bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
                     <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
                     Cuadrada
                   </span>`
@@ -841,45 +941,45 @@ function renderAccountingView() {
         <!-- Tabla de Cuentas (Partida Doble) -->
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
-            <thead class="bg-slate-100/70 text-slate-600 font-semibold uppercase text-[10px] tracking-wider border-b border-slate-200">
+            <thead class="app-table-head font-semibold text-[11px]">
               <tr>
                 <th class="py-2 px-4 w-24">Código</th>
-                <th class="py-2 px-4">Cuenta / Concepto Contable</th>
-                <th class="py-2 px-4 text-right w-36">Debe ($)</th>
-                <th class="py-2 px-4 text-right w-36">Haber ($)</th>
+                <th class="py-2 px-4">Cuenta</th>
+                <th class="py-2 px-4 text-right w-36">Debe</th>
+                <th class="py-2 px-4 text-right w-36">Haber</th>
               </tr>
             </thead>
-            <tbody class="divide-y divide-slate-100 font-mono">
+            <tbody class="divide-y divide-line font-mono">
               ${entry.rows.map(row => `
-                <tr class="hover:bg-slate-50/80 transition-colors">
-                  <td class="py-2.5 px-4 font-bold text-slate-700">${row.code}</td>
+                <tr class="hover:bg-brand-pearlLight transition-colors">
+                  <td class="py-2.5 px-4 font-semibold text-ink/70">${row.code}</td>
                   <td class="py-2.5 px-4 font-sans">
-                    <p class="font-bold text-slate-800 ${row.credit > 0 ? 'pl-4 text-slate-700' : ''}">
+                    <p class="font-semibold text-ink ${row.credit > 0 ? 'pl-4' : ''}">
                       ${row.credit > 0 ? 'a) ' : ''}${row.accountName}
                     </p>
-                    <p class="text-[11px] text-slate-500 ${row.credit > 0 ? 'pl-8' : 'pl-3'}">
+                    <p class="text-[11px] text-ink/50 ${row.credit > 0 ? 'pl-8' : 'pl-3'}">
                       ${row.subCode} · ${row.subName}
                     </p>
                   </td>
-                  <td class="py-2.5 px-4 text-right font-bold text-slate-800 ${row.debit > 0 ? 'text-emerald-700 bg-emerald-50/20' : 'text-slate-300'}">
+                  <td class="py-2.5 px-4 text-right font-semibold app-num ${row.debit > 0 ? 'text-moss bg-moss/5' : 'text-ink/40'}">
                     ${row.debit > 0 ? formatCurrency(row.debit) : '—'}
                   </td>
-                  <td class="py-2.5 px-4 text-right font-bold text-slate-800 ${row.credit > 0 ? 'text-brand-navy bg-blue-50/20' : 'text-slate-300'}">
+                  <td class="py-2.5 px-4 text-right font-semibold app-num ${row.credit > 0 ? 'text-brand-navy bg-brand-navy/5' : 'text-ink/40'}">
                     ${row.credit > 0 ? formatCurrency(row.credit) : '—'}
                   </td>
                 </tr>
               `).join('')}
             </tbody>
             <!-- Fila de Sumas Iguales -->
-            <tfoot class="bg-slate-100 font-mono font-bold text-slate-800 border-t-2 border-slate-300">
+            <tfoot class="bg-brand-pearl font-mono font-bold text-ink border-t border-line">
               <tr>
-                <td colspan="2" class="py-2 px-4 text-right font-sans text-xs uppercase tracking-wider text-slate-600">
-                  Sumas Iguales:
+                <td colspan="2" class="py-2 px-4 text-right font-sans text-xs text-ink/60">
+                  Sumas iguales
                 </td>
-                <td class="py-2 px-4 text-right text-emerald-800 font-extrabold">
+                <td class="py-2 px-4 text-right text-moss font-bold">
                   ${formatCurrency(entry.totalDebit)}
                 </td>
-                <td class="py-2 px-4 text-right text-emerald-800 font-extrabold">
+                <td class="py-2 px-4 text-right text-moss font-bold">
                   ${formatCurrency(entry.totalCredit)}
                 </td>
               </tr>
@@ -887,10 +987,10 @@ function renderAccountingView() {
           </table>
         </div>
 
-        <!-- Glosa Contable -->
-        <div class="px-5 py-2.5 bg-slate-50/60 border-t border-slate-200 text-xs text-slate-600 flex items-start gap-2">
-          <span class="font-bold text-slate-700 shrink-0">Concepto / Glosa:</span>
-          <p class="italic text-slate-600">${entry.glosa}</p>
+        <!-- Glosa -->
+        <div class="px-5 py-2.5 bg-brand-pearlLight/60 border-t border-line text-xs text-ink/70 flex items-start gap-2">
+          <span class="font-semibold text-ink/80 shrink-0">Concepto:</span>
+          <p class="italic">${entry.glosa}</p>
         </div>
       </div>
     `;
@@ -919,8 +1019,8 @@ function renderSalesView() {
   if (state.sales.length === 0) {
     container.innerHTML = `
       <tr>
-        <td colspan="8" class="py-12 text-center text-slate-400">
-          No hay ventas registradas en esta sesión.
+        <td colspan="8" class="py-12 text-center text-ink/50">
+          Todavía no hay ventas en esta sesión.
         </td>
       </tr>
     `;
@@ -935,30 +1035,30 @@ function renderSalesView() {
     const clientName = s.docType === 'CCF' ? s.customer.businessName : (s.customer.name || 'Consumidor Final');
 
     return `
-      <tr class="hover:bg-slate-50 transition-colors">
+      <tr class="hover:bg-brand-pearlLight transition-colors">
         <td class="py-3 px-4 font-mono font-bold text-brand-navy">${s.voucherNumber}</td>
-        <td class="py-3 px-4 text-slate-500 text-xs">${dateStr}</td>
+        <td class="py-3 px-4 text-ink/55 text-xs">${dateStr}</td>
         <td class="py-3 px-4">
-          <span class="px-2 py-0.5 rounded text-[11px] font-bold ${
-            s.docType === 'CCF' ? 'bg-purple-100 text-purple-800 border border-purple-200' : 'bg-blue-100 text-blue-800 border border-blue-200'
+          <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
+            s.docType === 'CCF' ? 'bg-clay/10 text-clay border border-clay/20' : 'bg-brand-navy/10 text-brand-navy border border-brand-navy/20'
           }">
-            ${s.docType === 'CCF' ? 'Crédito Fiscal (DTE-03)' : 'Factura (DTE-01)'}
+            ${s.docType === 'CCF' ? 'Crédito fiscal' : 'Factura'}
           </span>
         </td>
-        <td class="py-3 px-4 font-medium text-slate-800 text-xs max-w-[180px] truncate" title="${clientName}">
+        <td class="py-3 px-4 font-medium text-ink text-xs max-w-[180px] truncate" title="${clientName}">
           ${clientName}
         </td>
         <td class="py-3 px-4 font-mono text-right text-xs">${formatCurrency(s.totals.baseGravada)}</td>
-        <td class="py-3 px-4 font-mono text-right text-xs text-amber-700">${formatCurrency(s.totals.ivaDebito)}</td>
-        <td class="py-3 px-4 font-mono text-right text-xs ${s.totals.retencion1 > 0 ? 'text-rose-600 font-semibold' : 'text-slate-400'}">
+        <td class="py-3 px-4 font-mono text-right text-xs text-clay">${formatCurrency(s.totals.ivaDebito)}</td>
+        <td class="py-3 px-4 font-mono text-right text-xs ${s.totals.retencion1 > 0 ? 'text-rose-600 font-semibold' : 'text-ink/40'}">
           ${s.totals.retencion1 > 0 ? formatCurrency(s.totals.retencion1) : '—'}
         </td>
         <td class="py-3 px-4 font-mono font-bold text-right text-xs text-brand-navy">${formatCurrency(s.totals.totalPagar)}</td>
         <td class="py-3 px-4 text-center">
           <button
-            class="text-brand-navy hover:text-brand-gold bg-slate-100 hover:bg-slate-200 px-2.5 py-1 rounded text-xs font-semibold transition-colors flex items-center gap-1 mx-auto"
+            class="text-ink/70 hover:text-clay bg-brand-pearl hover:bg-white border border-line px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 mx-auto"
             onclick="window.viewSaleVoucher('${s.id}')"
-            title="Ver o Reimprimir Comprobante"
+            title="Ver comprobante"
           >
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
@@ -999,40 +1099,40 @@ function renderInventoryView() {
     const isLow = p.stock > 0 && p.stock <= 2;
 
     return `
-      <tr class="hover:bg-slate-50 transition-colors">
-        <td class="py-3 px-4 font-mono font-bold text-slate-700">${p.code}</td>
+      <tr class="hover:bg-brand-pearlLight transition-colors">
+        <td class="py-3 px-4 font-mono font-bold text-ink/70">${p.code}</td>
         <td class="py-3 px-4">
-          <p class="font-semibold text-slate-800 text-xs">${p.name}</p>
-          <p class="text-[11px] text-slate-500">${p.description}</p>
+          <p class="font-semibold text-ink text-xs">${p.name}</p>
+          <p class="text-[11px] text-ink/55">${p.description}</p>
         </td>
         <td class="py-3 px-4">
-          <span class="px-2 py-0.5 rounded text-[11px] font-semibold bg-slate-100 text-slate-700 border border-slate-200">
+          <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">
             ${p.category}
           </span>
         </td>
         <td class="py-3 px-4 font-mono text-right text-xs">${formatCurrency(p.price)}</td>
         <td class="py-3 px-4 font-mono text-right text-xs font-semibold text-brand-navy">${formatCurrency(priceWithIva)}</td>
         <td class="py-3 px-4 text-center">
-          <span class="font-mono font-bold text-sm ${isOutOfStock ? 'text-rose-600' : isLow ? 'text-amber-600' : 'text-slate-800'}">
+          <span class="font-mono font-bold text-sm ${isOutOfStock ? 'text-rose-600' : isLow ? 'text-clay' : 'text-ink'}">
             ${p.stock}
           </span>
         </td>
         <td class="py-3 px-4 text-center">
           ${
             isOutOfStock
-              ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-700">Agotado</span>'
+              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">Agotado</span>'
               : isLow
-              ? '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-700">Bajo Stock</span>'
-              : '<span class="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-700">Disponible</span>'
+              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-clay/15 text-clay">Poco stock</span>'
+              : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-moss/10 text-moss">Disponible</span>'
           }
         </td>
         <td class="py-3 px-4 text-center">
           <button
-            class="text-xs font-semibold px-2.5 py-1 rounded bg-slate-100 hover:bg-brand-navy hover:text-white transition-colors"
+            class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-brand-pearl hover:bg-white border border-line text-ink/70 hover:text-clay"
             onclick="window.quickRestock('${p.id}')"
-            title="Añadir 5 unidades de stock"
+            title="Añadir 5 unidades"
           >
-            +5 Reabastecer
+            +5 unidades
           </button>
         </td>
       </tr>
@@ -1066,78 +1166,74 @@ function openVoucherModal(sale) {
   const amountWords = numberToWords(sale.totals.totalPagar);
 
   content.innerHTML = `
-    <!-- ENCABEZADO FORMAL FISCAL PERLA DE ORIENTE -->
-    <div class="border-b-2 border-brand-navy pb-4 mb-4">
+    <!-- Encabezado -->
+    <div class="border-b border-line pb-4 mb-4">
       <div class="flex items-start justify-between gap-4">
         <div class="flex items-start gap-3">
-          <div class="w-14 h-14 rounded-lg bg-brand-navy text-brand-gold flex items-center justify-center font-bold text-2xl font-serif shadow-sm shrink-0">
+          <div class="w-14 h-14 rounded-xl bg-brand-navy text-brand-pearl flex items-center justify-center font-bold text-2xl shrink-0">
             PO
           </div>
           <div>
-            <h1 class="text-base font-extrabold text-brand-navy uppercase tracking-wide leading-tight">
-              ${TAX_CONFIG.COMPANY.name}
-            </h1>
-            <p class="text-xs font-semibold text-brand-gold">${TAX_CONFIG.COMPANY.tradeName}</p>
-            <p class="text-[11px] text-slate-500 leading-tight mt-0.5">${TAX_CONFIG.COMPANY.giro}</p>
-            <p class="text-[11px] text-slate-500 leading-tight mt-0.5">
+            <h1 class="text-base font-semibold text-ink leading-tight">${TAX_CONFIG.COMPANY.name}</h1>
+            <p class="text-xs font-medium text-clay">${TAX_CONFIG.COMPANY.tradeName}</p>
+            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">${TAX_CONFIG.COMPANY.giro}</p>
+            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">
               ${TAX_CONFIG.COMPANY.address} · Tel: ${TAX_CONFIG.COMPANY.phone}
             </p>
-            <div class="flex items-center gap-3 text-[11px] font-mono text-slate-700 mt-1 font-semibold">
+            <div class="flex items-center gap-3 text-[11px] font-mono text-ink/70 mt-1 font-medium">
               <span>NIT: ${TAX_CONFIG.COMPANY.nit}</span>
               <span>NRC: ${TAX_CONFIG.COMPANY.nrc}</span>
             </div>
           </div>
         </div>
 
-        <!-- RECUADRO DE CONTROL TRIBUTARIO -->
-        <div class="border-2 border-brand-navy rounded-lg p-3 text-center bg-slate-50/50 min-w-[220px]">
-          <p class="text-[10px] font-bold uppercase tracking-wider text-slate-500">Comprobante Simulado (Vista Previa)</p>
-          <h2 class="text-sm font-extrabold text-brand-navy uppercase py-1 border-y border-brand-navy/30 my-1">
-            ${isCCF ? 'COMPROBANTE DE CRÉDITO FISCAL' : 'FACTURA DE CONSUMIDOR FINAL'}
+        <div class="border border-line rounded-xl p-3 text-center bg-brand-pearlLight min-w-[220px]">
+          <p class="text-[11px] font-semibold text-clay">Documento de demostración</p>
+          <h2 class="text-sm font-semibold text-ink py-1 border-y border-line my-1">
+            ${isCCF ? 'Crédito fiscal' : 'Factura de consumidor final'}
           </h2>
-          <p class="text-sm font-extrabold font-mono text-brand-navy">${sale.voucherNumber}</p>
-          <p class="text-[10px] font-mono text-slate-400 mt-1">Simulación · El Salvador</p>
+          <p class="text-sm font-bold font-mono text-ink">${sale.voucherNumber}</p>
+          <p class="text-[11px] font-mono text-ink/50 mt-1">Simulado · El Salvador</p>
         </div>
       </div>
 
-      <!-- METADATOS FISCALES DTE -->
-      <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-slate-200 text-[10px] font-mono text-slate-600 bg-slate-50 p-2 rounded">
+      <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-line text-[11px] font-mono text-ink/70 bg-brand-pearlLight p-2 rounded-lg">
         <div>
-          <span class="font-bold text-slate-700">Código de Generación (UUID simulado):</span><br/>
-          <span class="break-all text-brand-navy font-semibold">${sale.dteUUID}</span>
+          <span class="font-semibold text-ink/80">UUID (simulado):</span><br/>
+          <span class="break-all text-brand-navy font-medium">${sale.dteUUID}</span>
         </div>
         <div>
-          <span class="font-bold text-slate-700">Fecha y Hora de Emisión:</span><br/>
+          <span class="font-semibold text-ink/80">Emitido el:</span><br/>
           <span>${formattedDate}</span>
         </div>
       </div>
     </div>
 
-    <!-- DATOS DEL RECEPTOR / CLIENTE -->
-    <div class="bg-slate-50/70 border border-slate-200 rounded-lg p-3 mb-4 text-xs">
+    <!-- Cliente -->
+    <div class="bg-brand-pearlLight border border-line rounded-xl p-3 mb-4 text-xs">
       <div class="grid grid-cols-2 gap-x-4 gap-y-1.5">
         <div>
-          <span class="text-slate-500 font-medium">Receptor / Cliente:</span>
-          <p class="font-bold text-slate-900">${isCCF ? sale.customer.businessName : (sale.customer.name || 'Consumidor Final')}</p>
+          <span class="text-ink/55 font-medium">Cliente:</span>
+          <p class="font-semibold text-ink">${isCCF ? sale.customer.businessName : (sale.customer.name || 'Consumidor Final')}</p>
         </div>
         <div>
-          <span class="text-slate-500 font-medium">${isCCF ? 'NRC:' : 'DUI / Documento:'}</span>
-          <p class="font-mono font-bold text-slate-900">${isCCF ? sale.customer.nrc : (sale.customer.docNumber || 'No consignado')}</p>
+          <span class="text-ink/55 font-medium">${isCCF ? 'NRC:' : 'DUI / documento:'}</span>
+          <p class="font-mono font-semibold text-ink">${isCCF ? sale.customer.nrc : (sale.customer.docNumber || 'Sin consignar')}</p>
         </div>
         ${
           isCCF
             ? `
           <div>
-            <span class="text-slate-500 font-medium">NIT / DUI Contribuyente:</span>
-            <p class="font-mono text-slate-900">${sale.customer.nit || '—'}</p>
+            <span class="text-ink/55 font-medium">NIT / DUI:</span>
+            <p class="font-mono text-ink">${sale.customer.nit || '—'}</p>
           </div>
           <div>
-            <span class="text-slate-500 font-medium">Giro Comercial:</span>
-            <p class="text-slate-900">${sale.customer.giro || '—'}</p>
+            <span class="text-ink/55 font-medium">Giro:</span>
+            <p class="text-ink">${sale.customer.giro || '—'}</p>
           </div>
           <div class="col-span-2">
-            <span class="text-slate-500 font-medium">Dirección Fiscal:</span>
-            <p class="text-slate-900">${sale.customer.address || 'San Miguel, El Salvador'}</p>
+            <span class="text-ink/55 font-medium">Dirección:</span>
+            <p class="text-ink">${sale.customer.address || 'San Miguel, El Salvador'}</p>
           </div>
         `
             : ''
@@ -1145,91 +1241,87 @@ function openVoucherModal(sale) {
       </div>
     </div>
 
-    <!-- TABLA DE ARTÍCULOS -->
-    <div class="border border-slate-200 rounded-lg overflow-hidden mb-4">
+    <!-- Productos -->
+    <div class="border border-line rounded-xl overflow-hidden mb-4">
       <table class="w-full text-xs text-left">
-        <thead class="bg-brand-navy text-brand-pearl font-semibold uppercase text-[10px] tracking-wider">
+        <thead class="bg-brand-pearl text-ink/70 font-semibold text-[11px]">
           <tr>
             <th class="py-2 px-3 text-center w-12">Cant.</th>
             <th class="py-2 px-3 w-20">Código</th>
-            <th class="py-2 px-3">Descripción del Bien</th>
-            <th class="py-2 px-3 text-right w-24">Precio Unit.</th>
-            <th class="py-2 px-3 text-right w-28">Ventas Gravadas</th>
+            <th class="py-2 px-3">Producto</th>
+            <th class="py-2 px-3 text-right w-24">Precio</th>
+            <th class="py-2 px-3 text-right w-28">Base</th>
           </tr>
         </thead>
-        <tbody class="divide-y divide-slate-100 font-mono">
+        <tbody class="divide-y divide-line font-mono">
           ${sale.items.map(item => `
             <tr>
-              <td class="py-2 px-3 text-center font-bold text-slate-800">${item.quantity}</td>
-              <td class="py-2 px-3 text-slate-500 text-[11px]">${item.code}</td>
+              <td class="py-2 px-3 text-center font-semibold text-ink">${item.quantity}</td>
+              <td class="py-2 px-3 text-ink/50 text-[11px]">${item.code}</td>
               <td class="py-2 px-3 font-sans">
-                <p class="font-semibold text-slate-800">${item.name}</p>
-                <p class="text-[10px] text-slate-500">${item.warranty || 'Garantía legal vigente'}</p>
+                <p class="font-semibold text-ink">${item.name}</p>
+                <p class="text-[10px] text-ink/50">${item.warranty || 'Garantía legal'}</p>
               </td>
-              <td class="py-2 px-3 text-right text-slate-700">${formatCurrency(item.price)}</td>
-              <td class="py-2 px-3 text-right font-bold text-slate-900">${formatCurrency(item.lineBase)}</td>
+              <td class="py-2 px-3 text-right text-ink/70">${formatCurrency(item.price)}</td>
+              <td class="py-2 px-3 text-right font-semibold text-ink">${formatCurrency(item.lineBase)}</td>
             </tr>
           `).join('')}
         </tbody>
       </table>
     </div>
 
-    <!-- TOTALES Y DESGLOSE FISCAL -->
+    <!-- Montos -->
     <div class="grid grid-cols-2 gap-4 items-start mb-4">
-      <!-- SON EN LETRAS -->
-      <div class="p-3 bg-slate-50 border border-slate-200 rounded-lg text-xs">
-        <span class="text-[10px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Valor en Letras:</span>
-        <p class="font-bold text-slate-800 text-[11px] leading-snug">${amountWords}</p>
+      <div class="p-3 bg-brand-pearlLight border border-line rounded-xl text-xs">
+        <span class="text-[11px] font-semibold text-ink/60 block mb-1">Monto en letras</span>
+        <p class="font-semibold text-ink text-[11px] leading-snug">${amountWords}</p>
 
-        <div class="mt-3 pt-3 border-t border-slate-200 flex items-center gap-3">
-          <!-- QR Simulado DTE -->
-          <div class="w-16 h-16 bg-white border border-slate-300 p-1 flex items-center justify-center shrink-0">
-            <svg class="w-14 h-14 text-slate-800" viewBox="0 0 24 24" fill="currentColor">
+        <div class="mt-3 pt-3 border-t border-line flex items-center gap-3">
+          <div class="w-16 h-16 bg-white border border-line p-1 flex items-center justify-center shrink-0">
+            <svg class="w-14 h-14 text-ink" viewBox="0 0 24 24" fill="currentColor">
               <path d="M2 2h8v8H2V2zm2 2v4h4V4H4zm10-2h8v8h-8V2zm2 2v4h4V4h-4zM2 14h8v8H2v-8zm2 2v4h4v-4H4zm14 0h-4v2h2v2h-2v2h4v-2h2v-2h-2v-2zm-2 2h2v2h-2v-2zM14 14h2v2h-2v-2zm4 4v4h4v-4h-4z"/>
             </svg>
           </div>
-          <div class="text-[10px] text-slate-500 leading-tight">
-            <p class="font-semibold text-brand-navy">Código ilustrativo de demostración</p>
-            <p class="mt-0.5">Este QR es decorativo; no permite consulta real ante Hacienda.</p>
+          <div class="text-[11px] text-ink/55 leading-tight">
+            <p class="font-semibold text-ink/80">Código ilustrativo</p>
+            <p class="mt-0.5">Es decorativo: no permite consulta real ante Hacienda.</p>
           </div>
         </div>
       </div>
 
-      <!-- DESGLOSE NUMÉRICO -->
-      <div class="border border-slate-200 rounded-lg overflow-hidden font-mono text-xs">
-        <div class="p-2.5 flex justify-between bg-slate-50/70 border-b border-slate-200">
-          <span class="text-slate-600 font-sans font-medium">Sumas (Ventas Gravadas):</span>
-          <span class="font-bold text-slate-800">${formatCurrency(sale.totals.baseGravada)}</span>
+      <div class="border border-line rounded-xl overflow-hidden font-mono text-xs">
+        <div class="p-2.5 flex justify-between bg-brand-pearlLight border-b border-line">
+          <span class="text-ink/70 font-sans font-medium">Base gravada:</span>
+          <span class="font-semibold text-ink">${formatCurrency(sale.totals.baseGravada)}</span>
         </div>
-        <div class="p-2.5 flex justify-between bg-white border-b border-slate-200">
-          <span class="text-slate-600 font-sans font-medium">13% IVA (Débito Fiscal):</span>
-          <span class="font-bold text-amber-700">${formatCurrency(sale.totals.ivaDebito)}</span>
+        <div class="p-2.5 flex justify-between bg-white border-b border-line">
+          <span class="text-ink/70 font-sans font-medium">IVA 13%:</span>
+          <span class="font-semibold text-clay">${formatCurrency(sale.totals.ivaDebito)}</span>
         </div>
-        <div class="p-2.5 flex justify-between bg-slate-50/70 border-b border-slate-200">
-          <span class="text-slate-600 font-sans font-medium">Subtotal con Impuesto:</span>
-          <span class="font-bold text-slate-800">${formatCurrency(sale.totals.subtotalConIva)}</span>
+        <div class="p-2.5 flex justify-between bg-brand-pearlLight border-b border-line">
+          <span class="text-ink/70 font-sans font-medium">Subtotal con IVA:</span>
+          <span class="font-semibold text-ink">${formatCurrency(sale.totals.subtotalConIva)}</span>
         </div>
         ${
           sale.totals.retencion1 > 0
             ? `
-          <div class="p-2.5 flex justify-between bg-rose-50/70 border-b border-slate-200 text-rose-700">
-            <span class="font-sans font-medium">(-) Retención 1% IVA:</span>
-            <span class="font-bold">- ${formatCurrency(sale.totals.retencion1)}</span>
+          <div class="p-2.5 flex justify-between bg-rose-50 border-b border-line text-rose-700">
+            <span class="font-sans font-medium">Retención 1%:</span>
+            <span class="font-semibold">- ${formatCurrency(sale.totals.retencion1)}</span>
           </div>
         `
             : ''
         }
-        <div class="p-3 flex justify-between bg-brand-navy text-brand-pearl items-baseline">
-          <span class="font-sans font-bold text-sm tracking-wide">TOTAL A PAGAR:</span>
-          <span class="font-bold text-lg font-mono text-white">${formatCurrency(sale.totals.totalPagar)}</span>
+        <div class="p-3 flex justify-between bg-ink text-white items-baseline">
+          <span class="font-sans font-semibold text-sm">Total a pagar</span>
+          <span class="font-bold text-lg font-mono">${formatCurrency(sale.totals.totalPagar)}</span>
         </div>
       </div>
     </div>
 
-    <!-- PIE LEGAL -->
-    <div class="text-[10px] text-slate-400 text-center border-t border-slate-200 pt-3 leading-relaxed">
-      <p>Comercial Perla de Oriente S.A. de C.V. — Sistema POS & Facturación Integrada.</p>
-      <p>Este documento es una simulación con fines demostrativos. No constituye un DTE ni ha sido transmitido a la Administración Tributaria.</p>
+    <div class="text-[11px] text-ink/50 text-center border-t border-line pt-3 leading-relaxed">
+      <p>Comercial Perla de Oriente S.A. de C.V. · Ventas, facturas y libros.</p>
+      <p>Documento simulado para demostración. No es un DTE y no fue enviado a Hacienda.</p>
     </div>
   `;
 
@@ -1253,10 +1345,10 @@ function showToast(message, type = 'info') {
 
   toastMsg.textContent = message;
 
-  let bgClass = 'bg-slate-900 border-slate-700 text-white';
-  if (type === 'success') bgClass = 'bg-emerald-900 border-emerald-700 text-emerald-100';
-  if (type === 'warning') bgClass = 'bg-amber-900 border-amber-700 text-amber-100';
-  if (type === 'error') bgClass = 'bg-rose-900 border-rose-700 text-rose-100';
+  let bgClass = 'bg-ink border-line text-white';
+  if (type === 'success') bgClass = 'bg-moss border-moss text-white';
+  if (type === 'warning') bgClass = 'bg-clay border-clay text-white';
+  if (type === 'error') bgClass = 'bg-rose-700 border-rose-500 text-white';
 
   toast.className = `fixed bottom-5 right-5 z-50 flex items-center gap-2.5 px-4 py-3 rounded-xl border shadow-xl transition-all duration-300 transform ${bgClass}`;
   toast.classList.remove('opacity-0', 'translate-y-4', 'pointer-events-none');
