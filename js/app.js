@@ -283,11 +283,11 @@ function initCustomerForm() {
   const retentionSwitch = document.getElementById('retention-switch');
 
   function updateDocTypeUI() {
-    const retentionRow = retentionSwitch ? retentionSwitch.closest('div') : null;
+    const retentionRow = document.getElementById('retention-row');
     const retentionAllowed = state.docType === 'CCF';
+    if (retentionRow) retentionRow.classList.toggle('hidden', !retentionAllowed);
     if (retentionSwitch) {
       retentionSwitch.disabled = !retentionAllowed;
-      if (retentionRow) retentionRow.classList.toggle('opacity-50', !retentionAllowed);
       if (!retentionAllowed && state.applyRetention) {
         state.applyRetention = false;
         retentionSwitch.checked = false;
