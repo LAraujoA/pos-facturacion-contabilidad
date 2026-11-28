@@ -11,9 +11,17 @@ import {
   generateVoucherNumber,
   generateDTEUUID,
   validateCustomerData,
-  numberToWords
+  numberToWords,
+  roundCurrency
 } from './billing.js';
-import { createJournalEntry, calculateLedgerTotals } from './accounting.js';
+import {
+  createJournalEntry,
+  calculateLedgerTotals,
+  generateTrialBalance,
+  generateIncomeStatement,
+  generateBalanceSheet,
+  generateF07Summary
+} from './accounting.js';
 import { api } from './api.js';
 
 // Claves de almacenamiento local
@@ -23,13 +31,17 @@ const STORAGE_KEYS = {
   JOURNAL: 'perla_oriente_journal_v1',
   SEQUENCE_FAC: 'perla_oriente_seq_fac_v1',
   SEQUENCE_CCF: 'perla_oriente_seq_ccf_v1',
-  SEQUENCE_YEAR: 'perla_oriente_seq_year_v1'
+  SEQUENCE_YEAR: 'perla_oriente_seq_year_v1',
+  PURCHASES: 'perla_oriente_purchases_v1',
+  EXPENSES: 'perla_oriente_expenses_v1'
 };
 
 // Estado Global de la SPA
 class AppState {
   constructor() {
     this.activeTab = 'pos';
+    this.activeReport = 'trialBalance';
+    this.activeFiscal = 'purchases';
     this.selectedCategory = 'Todos';
     this.searchQuery = '';
     this.docType = 'FAC'; // 'FAC' o 'CCF'
@@ -50,6 +62,8 @@ class AppState {
     this.products = this.loadProducts();
     this.sales = this.loadSales();
     this.journalEntries = this.loadJournal();
+    this.purchases = this.loadPurchases();
+    this.expenses = this.loadExpenses();
     const currentYear = new Date().getFullYear();
     const storedYear = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_YEAR));
     if (storedYear !== currentYear) {
@@ -64,6 +78,7 @@ class AppState {
     }
 
     this.activeModalVoucher = null;
+    this.pendingRestockId = null;
   }
 
   loadProducts() {
@@ -103,6 +118,32 @@ class AppState {
 
   saveJournal() {
     localStorage.setItem(STORAGE_KEYS.JOURNAL, JSON.stringify(this.journalEntries));
+  }
+
+  loadPurchases() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.PURCHASES);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  savePurchases() {
+    localStorage.setItem(STORAGE_KEYS.PURCHASES, JSON.stringify(this.purchases));
+  }
+
+  loadExpenses() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.EXPENSES);
+      return data ? JSON.parse(data) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveExpenses() {
+    localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(this.expenses));
   }
 
   saveSequences() {
@@ -160,6 +201,11 @@ async function syncFromApi({ silent = false } = {}) {
 document.addEventListener('DOMContentLoaded', async () => {
   initLiveClock();
   initNavigation();
+  initReportTabs();
+  initFiscalTabs();
+  initManualEntryForms();
+  initReportGenerator();
+  initRestockModal();
   initSearchAndFilters();
   initCustomerForm();
   initModalEvents();
@@ -199,6 +245,210 @@ function initNavigation() {
 
 }
 
+function initReportTabs() {
+  const tabButtons = document.querySelectorAll('[data-report-tab]');
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeReport = btn.getAttribute('data-report-tab');
+
+      tabButtons.forEach(other => {
+        const isCurrent = other === btn;
+        other.className = isCurrent
+          ? 'px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy'
+          : 'px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line';
+      });
+
+      document.querySelectorAll('[data-report-panel]').forEach(panel => {
+        const isCurrent = panel.getAttribute('data-report-panel') === state.activeReport;
+        panel.classList.toggle('hidden', !isCurrent);
+      });
+    });
+  });
+}
+
+function initFiscalTabs() {
+  const tabButtons = document.querySelectorAll('[data-fiscal-tab]');
+  tabButtons.forEach(btn => {
+    btn.addEventListener('click', () => {
+      state.activeFiscal = btn.getAttribute('data-fiscal-tab');
+
+      tabButtons.forEach(other => {
+        const isCurrent = other === btn;
+        other.className = isCurrent
+          ? 'px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy'
+          : 'px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line';
+      });
+
+      document.querySelectorAll('[data-fiscal-panel]').forEach(panel => {
+        const isCurrent = panel.getAttribute('data-fiscal-panel') === state.activeFiscal;
+        panel.classList.toggle('hidden', !isCurrent);
+      });
+    });
+  });
+}
+
+function setupAmountAutoCalc(baseId, ivaId, totalId) {
+  const baseEl = document.getElementById(baseId);
+  const ivaEl = document.getElementById(ivaId);
+  const totalEl = document.getElementById(totalId);
+  if (!baseEl || !ivaEl || !totalEl) return;
+
+  baseEl.addEventListener('input', () => {
+    const base = Number(baseEl.value) || 0;
+    const iva = roundCurrency(base * TAX_CONFIG.IVA_RATE);
+    ivaEl.value = iva.toFixed(2);
+    totalEl.value = roundCurrency(base + iva).toFixed(2);
+  });
+
+  ivaEl.addEventListener('input', () => {
+    const base = Number(baseEl.value) || 0;
+    const iva = Number(ivaEl.value) || 0;
+    totalEl.value = roundCurrency(base + iva).toFixed(2);
+  });
+}
+
+function initManualEntryForms() {
+  setupAmountAutoCalc('purchase-base', 'purchase-iva', 'purchase-total');
+  setupAmountAutoCalc('expense-base', 'expense-iva', 'expense-total');
+
+  const addPurchaseBtn = document.getElementById('btn-add-purchase');
+  if (addPurchaseBtn) {
+    addPurchaseBtn.addEventListener('click', () => {
+      const get = id => document.getElementById(id);
+      const supplier = get('purchase-supplier')?.value.trim() || '';
+      const base = Number(get('purchase-base')?.value) || 0;
+      const iva = Number(get('purchase-iva')?.value) || 0;
+
+      if (!supplier) {
+        showToast('Ingresa el nombre del proveedor.', 'warning');
+        return;
+      }
+      if (base <= 0) {
+        showToast('La base gravada debe ser mayor a 0.', 'warning');
+        return;
+      }
+
+      state.purchases.unshift({
+        id: `compra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: get('purchase-date')?.value || new Date().toISOString().slice(0, 10),
+        supplier,
+        docType: get('purchase-doctype')?.value || 'FAC',
+        docNumber: get('purchase-docnumber')?.value.trim() || '—',
+        registration: get('purchase-registration')?.value.trim() || '',
+        baseGravada: roundCurrency(base),
+        ivaCredito: roundCurrency(iva),
+        total: roundCurrency(base + iva)
+      });
+      state.savePurchases();
+      get('purchase-supplier').value = '';
+      get('purchase-docnumber').value = '';
+      get('purchase-registration').value = '';
+      get('purchase-base').value = '';
+      get('purchase-iva').value = '';
+      get('purchase-total').value = '';
+      renderFiscalView();
+      renderReportsView();
+      showToast('Compra registrada en el libro de compras.', 'success');
+    });
+  }
+
+  const addExpenseBtn = document.getElementById('btn-add-expense');
+  if (addExpenseBtn) {
+    addExpenseBtn.addEventListener('click', () => {
+      const get = id => document.getElementById(id);
+      const description = get('expense-description')?.value.trim() || '';
+      const base = Number(get('expense-base')?.value) || 0;
+      const iva = Number(get('expense-iva')?.value) || 0;
+
+      if (!description) {
+        showToast('Describe el gasto.', 'warning');
+        return;
+      }
+      if (base <= 0) {
+        showToast('La base gravada debe ser mayor a 0.', 'warning');
+        return;
+      }
+
+      state.expenses.unshift({
+        id: `gasto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        date: get('expense-date')?.value || new Date().toISOString().slice(0, 10),
+        category: get('expense-category')?.value || 'Administración',
+        description,
+        provider: get('expense-provider')?.value.trim() || '',
+        baseGravada: roundCurrency(base),
+        ivaCredito: roundCurrency(iva),
+        total: roundCurrency(base + iva)
+      });
+      state.saveExpenses();
+      get('expense-description').value = '';
+      get('expense-provider').value = '';
+      get('expense-base').value = '';
+      get('expense-iva').value = '';
+      get('expense-total').value = '';
+      renderFiscalView();
+      renderReportsView();
+      showToast('Gasto registrado en la planilla.', 'success');
+    });
+  }
+}
+
+function initReportGenerator() {
+  const btn = document.getElementById('btn-generate-report');
+  if (!btn) return;
+
+  btn.addEventListener('click', () => {
+    const activePanel = document.querySelector(`[data-report-panel="${state.activeReport}"]`);
+    if (!activePanel) return;
+
+    document.body.classList.add('printing-report');
+    const cleanup = () => {
+      document.body.classList.remove('printing-report');
+      window.removeEventListener('afterprint', cleanup);
+    };
+    window.addEventListener('afterprint', cleanup);
+    window.print();
+  });
+}
+
+function initRestockModal() {
+  const modal = document.getElementById('restock-modal');
+  const input = document.getElementById('restock-quantity');
+  const confirmBtn = document.getElementById('btn-restock-confirm');
+  const cancelBtn = document.getElementById('btn-restock-cancel');
+  if (!modal || !input || !confirmBtn || !cancelBtn) return;
+
+  const close = () => {
+    modal.classList.add('hidden');
+    state.pendingRestockId = null;
+  };
+
+  cancelBtn.addEventListener('click', close);
+  modal.addEventListener('click', e => {
+    if (e.target === modal) close();
+  });
+
+  confirmBtn.addEventListener('click', () => {
+    const product = state.products.find(item => String(item.id) === String(state.pendingRestockId));
+    const quantity = Number(input.value);
+
+    if (!product) {
+      close();
+      return;
+    }
+    if (!Number.isInteger(quantity) || quantity <= 0) {
+      showToast('Ingresa una cantidad entera mayor a 0.', 'warning');
+      return;
+    }
+
+    product.stock += quantity;
+    state.saveProducts();
+    close();
+    renderInventoryView();
+    renderPosCatalog();
+    showToast(`Se agregaron ${quantity} unidades a "${product.name}". Stock actual: ${product.stock}.`, 'success');
+  });
+}
+
 export function switchTab(tabName) {
   state.activeTab = tabName;
 
@@ -213,7 +463,7 @@ export function switchTab(tabName) {
   });
 
   // Mostrar la sección correspondiente
-  const sections = ['pos', 'accounting', 'sales', 'inventory'];
+  const sections = ['pos', 'accounting', 'reports', 'fiscal', 'sales', 'inventory'];
   sections.forEach(sec => {
     const el = document.getElementById(`view-${sec}`);
     if (el) {
@@ -228,6 +478,8 @@ export function switchTab(tabName) {
   // Renderizar la vista activada
   if (tabName === 'pos') renderPosCatalog();
   if (tabName === 'accounting') renderAccountingView();
+  if (tabName === 'reports') renderReportsView();
+  if (tabName === 'fiscal') renderFiscalView();
   if (tabName === 'sales') renderSalesView();
   if (tabName === 'inventory') renderInventoryView();
 }
@@ -417,6 +669,8 @@ function renderAll() {
   renderPosCatalog();
   renderCart();
   renderAccountingView();
+  renderReportsView();
+  renderFiscalView();
   renderSalesView();
   renderInventoryView();
 }
@@ -970,6 +1224,424 @@ function renderAccountingView() {
   }).join('');
 }
 
+function formatShortDate(value) {
+  if (!value) return '—';
+  const normalized = String(value).length === 10 ? `${value}T12:00:00` : value;
+  const date = new Date(normalized);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleDateString('es-SV');
+}
+
+function buildManualJournalEntries() {
+  const entries = [];
+
+  state.purchases.forEach((purchase, index) => {
+    entries.push({
+      entryNumber: 900000 + index,
+      timestamp: purchase.date,
+      voucherNumber: purchase.docNumber || '',
+      docType: purchase.docType || 'FAC',
+      customerLabel: purchase.supplier,
+      paymentMethod: 'cash',
+      glosa: `Compra de mercaderías según ${purchase.docType} N° ${purchase.docNumber} de ${purchase.supplier}.`,
+      rows: [
+        {
+          code: '1201',
+          accountName: 'Inventarios',
+          subCode: '120101',
+          subName: 'Mercaderías',
+          debit: purchase.baseGravada,
+          credit: 0
+        },
+        {
+          code: '1105',
+          accountName: 'Pagos a Cuenta y Retenciones de Impuesto',
+          subCode: '110501',
+          subName: 'IVA Crédito Fiscal',
+          debit: purchase.ivaCredito,
+          credit: 0
+        },
+        {
+          code: '2011',
+          accountName: 'Proveedores',
+          subCode: '201101',
+          subName: 'Proveedores Nacionales',
+          debit: 0,
+          credit: purchase.total
+        }
+      ],
+      totalDebit: purchase.total,
+      totalCredit: purchase.total,
+      isBalanced: true
+    });
+  });
+
+  state.expenses.forEach((expense, index) => {
+    entries.push({
+      entryNumber: 950000 + index,
+      timestamp: expense.date,
+      voucherNumber: expense.id,
+      docType: 'FAC',
+      customerLabel: expense.provider || expense.category,
+      paymentMethod: 'cash',
+      glosa: `Gasto de ${expense.category}: ${expense.description}.`,
+      rows: [
+        {
+          code: expense.category === 'Ventas' ? '7102' : '7101',
+          accountName: expense.category === 'Ventas' ? 'Gastos de Ventas' : 'Gastos de Administración',
+          subCode: '710101',
+          subName: expense.description,
+          debit: expense.baseGravada,
+          credit: 0
+        },
+        {
+          code: '1105',
+          accountName: 'Pagos a Cuenta y Retenciones de Impuesto',
+          subCode: '110501',
+          subName: 'IVA Crédito Fiscal',
+          debit: expense.ivaCredito,
+          credit: 0
+        },
+        {
+          code: '1101',
+          accountName: 'Efectivo y Equivalentes de Efectivo',
+          subCode: '110101',
+          subName: 'Caja General - Terminal POS 01',
+          debit: 0,
+          credit: expense.total
+        }
+      ],
+      totalDebit: expense.total,
+      totalCredit: expense.total,
+      isBalanced: true
+    });
+  });
+
+  return entries;
+}
+
+function getReportingJournal() {
+  return [...state.journalEntries, ...buildManualJournalEntries()];
+}
+
+// --- MÓDULO 2.5: REPORTES CONTABLES ---
+function renderReportsView() {
+  const trialBody = document.getElementById('report-trialbalance-tbody');
+  if (!trialBody) return;
+
+  const journalEntries = getReportingJournal();
+  const trial = generateTrialBalance(journalEntries);
+  const income = generateIncomeStatement(journalEntries);
+  const balance = generateBalanceSheet(journalEntries);
+  const f07 = generateF07Summary(state.sales);
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+  const setHtml = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = value;
+  };
+
+  const pill = (text, tone) => {
+    const tones = {
+      ok: 'text-moss bg-emerald-50 border-emerald-200',
+      warn: 'text-rose-700 bg-rose-50 border-rose-200',
+      muted: 'text-ink/55 bg-brand-pearl border-line'
+    };
+    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${text}</span>`;
+  };
+  const emptyRow = (cols, message) => `
+    <tr>
+      <td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${message}</td>
+    </tr>
+  `;
+  const isEmpty = journalEntries.length === 0;
+
+  setText('report-trialbalance-count', trial.accounts.length);
+  setText('report-trialbalance-debit', formatCurrency(trial.totalDebit));
+  setText('report-trialbalance-credit', formatCurrency(trial.totalCredit));
+  setText('report-trialbalance-difference', formatCurrency(trial.difference));
+  setText('report-trialbalance-tfoot-debit', formatCurrency(trial.totalDebit));
+  setText('report-trialbalance-tfoot-credit', formatCurrency(trial.totalCredit));
+  setText('report-trialbalance-tfoot-deudor', formatCurrency(trial.accounts.reduce((sum, acc) => sum + acc.saldoDeudor, 0)));
+  setText('report-trialbalance-tfoot-acreedor', formatCurrency(trial.accounts.reduce((sum, acc) => sum + acc.saldoAcreedor, 0)));
+  setHtml(
+    'report-trialbalance-badge',
+    isEmpty ? pill('Sin movimientos', 'muted') : pill(trial.balanced ? 'Sumas iguales' : 'Descuadrado', trial.balanced ? 'ok' : 'warn')
+  );
+
+  trialBody.innerHTML = trial.accounts.length
+    ? trial.accounts.map(acc => `
+        <tr class="hover:bg-brand-pearlLight transition-colors">
+          <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${acc.code}</td>
+          <td class="py-2.5 px-3 font-sans">
+            <p class="font-semibold text-ink">${acc.name}</p>
+            <p class="text-[11px] text-ink/50">${acc.subCode} · ${acc.subName}</p>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalDebit > 0 ? 'text-moss' : 'text-ink/35'}">
+            ${acc.totalDebit > 0 ? formatCurrency(acc.totalDebit) : '—'}
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalCredit > 0 ? 'text-brand-navy' : 'text-ink/35'}">
+            ${acc.totalCredit > 0 ? formatCurrency(acc.totalCredit) : '—'}
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoDeudor > 0 ? 'text-ink' : 'text-ink/35'}">
+            ${acc.saldoDeudor > 0 ? formatCurrency(acc.saldoDeudor) : '—'}
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoAcreedor > 0 ? 'text-ink' : 'text-ink/35'}">
+            ${acc.saldoAcreedor > 0 ? formatCurrency(acc.saldoAcreedor) : '—'}
+          </td>
+        </tr>
+      `).join('')
+    : emptyRow(6, 'Cuando factures desde el POS, acá aparecerán las cuentas con sus sumas y saldos.');
+
+  setText('report-income-revenue', formatCurrency(income.totalRevenue));
+  setText('report-income-cost', formatCurrency(income.totalCost));
+  setText('report-income-expense', formatCurrency(income.totalExpense));
+  setText('report-income-net', formatCurrency(income.utilidadNeta));
+  setText('report-income-revenue-total', formatCurrency(income.totalRevenue));
+  setText('report-income-cost-total', formatCurrency(income.totalCost));
+  setText('report-income-expense-total', formatCurrency(income.totalExpense));
+  setHtml('report-income-badge', isEmpty ? pill('Sin movimientos', 'muted') : pill('Uso interno', 'ok'));
+
+  const accountRows = list => list.length
+    ? list.map(acc => `
+        <tr class="hover:bg-brand-pearlLight transition-colors">
+          <td class="py-2.5 px-3 font-sans">
+            <p class="font-semibold text-ink">${acc.name}</p>
+            <p class="font-mono text-[11px] text-ink/50">${acc.code} · ${acc.subCode}</p>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-ink">${formatCurrency(acc.saldoNatural)}</td>
+        </tr>
+      `).join('')
+    : emptyRow(2, 'Sin movimientos');
+
+  setHtml('report-income-revenue-tbody', accountRows(income.revenueAccounts));
+  setHtml('report-income-cost-tbody', accountRows(income.costAccounts));
+  setHtml('report-income-expense-tbody', accountRows(income.expenseAccounts));
+
+  setText('report-balance-assets', formatCurrency(balance.totalAssets));
+  setText('report-balance-liabilities', formatCurrency(balance.totalLiabilities));
+  setText('report-balance-equity', formatCurrency(balance.totalEquity));
+  setText('report-balance-total-right', formatCurrency(balance.totalLiabilitiesAndEquity));
+  setText('report-balance-assets-total', formatCurrency(balance.totalAssets));
+  setText('report-balance-liabilities-total', formatCurrency(balance.totalLiabilitiesAndEquity));
+  setHtml(
+    'report-balance-badge',
+    isEmpty ? pill('Sin movimientos', 'muted') : pill(balance.balanced ? 'Balance cuadrado' : 'No cuadra', balance.balanced ? 'ok' : 'warn')
+  );
+
+  setHtml('report-balance-assets-tbody', accountRows(balance.assets));
+  setHtml('report-balance-liabilities-tbody', accountRows(balance.liabilities));
+  setHtml('report-balance-equity-tbody', `
+    ${accountRows(balance.equityAccounts)}
+    <tr class="bg-brand-pearlLight/60 font-semibold">
+      <td class="py-2.5 px-3 font-sans">
+        <p class="font-semibold text-ink">Utilidad del ejercicio</p>
+        <p class="font-mono text-[11px] text-ink/50">3101 · Resultado acumulado</p>
+      </td>
+      <td class="py-2.5 px-3 text-right font-mono app-num text-brand-navy">${formatCurrency(balance.utilidadNeta)}</td>
+    </tr>
+  `);
+
+  setText('report-f07-consumidor', formatCurrency(f07.ventasConsumidorFinal));
+  setText('report-f07-debito-consumidor', formatCurrency(f07.debitoConsumidorFinal));
+  setText('report-f07-contribuyentes', formatCurrency(f07.ventasContribuyentes));
+  setText('report-f07-debito-contribuyentes', formatCurrency(f07.debitoContribuyentes));
+  setText('report-f07-total-ventas', formatCurrency(f07.totalVentasGravadas));
+  setText('report-f07-total-debito', formatCurrency(f07.totalDebitoFiscal));
+  setText('report-f07-retenciones', formatCurrency(f07.totalRetenciones1));
+  setText('report-f07-neto', formatCurrency(f07.impuestoNetoAPagar));
+  setText('report-f07-tfoot-ventas', formatCurrency(f07.totalVentasGravadas));
+  setText('report-f07-tfoot-debito', formatCurrency(f07.totalDebitoFiscal));
+  setText('report-f07-count', `${state.sales.length} ${state.sales.length === 1 ? 'venta' : 'ventas'}`);
+}
+
+// --- MÓDULO 2.6: LIBROS FISCALES Y LIQUIDACIÓN ---
+function renderFiscalView() {
+  const purchaseBody = document.getElementById('purchase-tbody');
+  if (!purchaseBody) return;
+
+  const setText = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.textContent = value;
+  };
+  const setHtml = (id, value) => {
+    const el = document.getElementById(id);
+    if (el) el.innerHTML = value;
+  };
+  const pill = (text, tone) => {
+    const tones = {
+      ok: 'text-moss bg-emerald-50 border-emerald-200',
+      warn: 'text-rose-700 bg-rose-50 border-rose-200',
+      info: 'text-brand-navy bg-blue-50 border-blue-200',
+      muted: 'text-ink/55 bg-brand-pearl border-line'
+    };
+    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${text}</span>`;
+  };
+  const emptyRow = (cols, message) => `
+    <tr>
+      <td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${message}</td>
+    </tr>
+  `;
+
+  const sum = (list, key) => roundCurrency(list.reduce((acc, item) => acc + (Number(item[key]) || 0), 0));
+  const sumSale = (list, key) => roundCurrency(list.reduce((acc, sale) => acc + (Number(sale.totals?.[key]) || 0), 0));
+  const purchaseBase = sum(state.purchases, 'baseGravada');
+  const purchaseIva = sum(state.purchases, 'ivaCredito');
+  const expenseBase = sum(state.expenses, 'baseGravada');
+  const expenseIva = sum(state.expenses, 'ivaCredito');
+  const creditoTotal = roundCurrency(purchaseIva + expenseIva);
+  const f07 = generateF07Summary(state.sales);
+  const ccfSales = state.sales.filter(sale => sale.docType === 'CCF');
+  const retentionSales = ccfSales.filter(sale => sale.totals?.retencion1 > 0);
+  const ivaNeto = roundCurrency(f07.totalDebitoFiscal - creditoTotal - f07.totalRetenciones1);
+
+  setText('purchase-count', state.purchases.length);
+  setText('purchase-base-total', formatCurrency(purchaseBase));
+  setText('purchase-iva-total', formatCurrency(purchaseIva));
+  setText('purchase-total-total', formatCurrency(roundCurrency(purchaseBase + purchaseIva)));
+
+  purchaseBody.innerHTML = state.purchases.length
+    ? state.purchases.map(p => `
+        <tr class="hover:bg-brand-pearlLight transition-colors">
+          <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(p.date)}</td>
+          <td class="py-2.5 px-3 font-semibold text-ink/70">${p.docType}</td>
+          <td class="py-2.5 px-3 font-mono text-ink/70">${p.docNumber}</td>
+          <td class="py-2.5 px-3">
+            <p class="font-semibold text-ink">${p.supplier}</p>
+            <p class="text-[11px] text-ink/50">${p.registration || 'Sin NIT/NRC'}</p>
+          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(p.baseGravada)}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(p.ivaCredito)}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(p.total)}</td>
+          <td class="py-2.5 px-3 text-center">
+            <button onclick="window.deletePurchase('${p.id}')" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+          </td>
+        </tr>
+      `).join('')
+    : emptyRow(8, 'Registra tu primera compra con el formulario de arriba.');
+
+  setText('fiscal-sales-count', ccfSales.length);
+  setText('fiscal-sales-base', formatCurrency(sumSale(ccfSales, 'baseGravada')));
+  setText('fiscal-sales-iva', formatCurrency(sumSale(ccfSales, 'ivaDebito')));
+  setText('fiscal-sales-total', formatCurrency(sumSale(ccfSales, 'totalPagar')));
+
+  const salesBody = document.getElementById('fiscal-sales-tbody');
+  if (salesBody) {
+    salesBody.innerHTML = ccfSales.length
+      ? ccfSales.map(sale => {
+          const customer = sale.customer || {};
+          const registration = customer.nrc || customer.nit || '—';
+          const totals = sale.totals || {};
+          return `
+            <tr class="hover:bg-brand-pearlLight transition-colors">
+              <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(sale.timestamp)}</td>
+              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${sale.voucherNumber || '—'}</td>
+              <td class="py-2.5 px-3">
+                <p class="font-semibold text-ink">${customer.businessName || customer.name || 'Consumidor Final'}</p>
+                <p class="text-[11px] text-ink/50">${customer.giro || '—'}</p>
+              </td>
+              <td class="py-2.5 px-3 font-mono text-ink/70">${registration}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(totals.ivaDebito)}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(totals.totalPagar)}</td>
+            </tr>
+          `;
+        }).join('')
+      : emptyRow(7, 'Todavía no hay comprobantes de crédito fiscal emitidos.');
+  }
+
+  setText('fiscal-ret-count', retentionSales.length);
+  setText('fiscal-ret-base', formatCurrency(sumSale(retentionSales, 'baseGravada')));
+  setText('fiscal-ret-iva', formatCurrency(sumSale(retentionSales, 'ivaDebito')));
+  setText('fiscal-ret-total', formatCurrency(sumSale(retentionSales, 'retencion1')));
+
+  const retentionBody = document.getElementById('fiscal-ret-tbody');
+  if (retentionBody) {
+    retentionBody.innerHTML = retentionSales.length
+      ? retentionSales.map(sale => {
+          const customer = sale.customer || {};
+          const totals = sale.totals || {};
+          return `
+            <tr class="hover:bg-brand-pearlLight transition-colors">
+              <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(sale.timestamp)}</td>
+              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${sale.voucherNumber || '—'}</td>
+              <td class="py-2.5 px-3 font-semibold text-ink">${customer.businessName || customer.name || '—'}</td>
+              <td class="py-2.5 px-3 font-mono text-ink/70">${customer.nrc || customer.nit || '—'}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.ivaDebito)}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-clay">${formatCurrency(totals.retencion1)}</td>
+              <td class="py-2.5 px-3 text-right font-mono app-num text-brand-navy">${formatCurrency(totals.totalPagar)}</td>
+            </tr>
+          `;
+        }).join('')
+      : emptyRow(8, 'No hay ventas con retención del 1%. Aplica solo en CCF con base ≥ $100.');
+  }
+
+  setText('expense-count', state.expenses.length);
+  setText('expense-base-total', formatCurrency(expenseBase));
+  setText('expense-iva-total', formatCurrency(expenseIva));
+  setText('expense-total-total', formatCurrency(roundCurrency(expenseBase + expenseIva)));
+
+  const expenseBody = document.getElementById('expense-tbody');
+  if (expenseBody) {
+    expenseBody.innerHTML = state.expenses.length
+      ? state.expenses.map(expense => `
+          <tr class="hover:bg-brand-pearlLight transition-colors">
+            <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(expense.date)}</td>
+            <td class="py-2.5 px-3">
+              <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">${expense.category}</span>
+            </td>
+            <td class="py-2.5 px-3 font-semibold text-ink">${expense.description}</td>
+            <td class="py-2.5 px-3 text-ink/60">${expense.provider || '—'}</td>
+            <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(expense.baseGravada)}</td>
+            <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(expense.ivaCredito)}</td>
+            <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(expense.total)}</td>
+            <td class="py-2.5 px-3 text-center">
+              <button onclick="window.deleteExpense('${expense.id}')" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+            </td>
+          </tr>
+        `).join('')
+      : emptyRow(8, 'Registra tu primer gasto con el formulario de arriba.');
+  }
+
+  setText('iva-debito', formatCurrency(f07.totalDebitoFiscal));
+  setText('iva-credito-compras', formatCurrency(purchaseIva));
+  setText('iva-credito-gastos', formatCurrency(expenseIva));
+  setText('iva-credito-total', formatCurrency(creditoTotal));
+  setText('iva-retenciones', formatCurrency(f07.totalRetenciones1));
+  setText('iva-neto-label', ivaNeto >= 0 ? 'IVA a pagar' : 'IVA a favor');
+  setText('iva-neto', formatCurrency(Math.abs(ivaNeto)));
+  setHtml('iva-badge', pill(
+    ivaNeto >= 0 ? 'Resultado a pagar' : 'Resultado a favor',
+    ivaNeto >= 0 ? 'warn' : 'info'
+  ));
+
+  setText('iva-detail-debito', formatCurrency(f07.totalDebitoFiscal));
+  setText('iva-detail-compras', formatCurrency(purchaseIva));
+  setText('iva-detail-gastos', formatCurrency(expenseIva));
+  setText('iva-detail-credito', formatCurrency(creditoTotal));
+  setText('iva-detail-retenciones', formatCurrency(f07.totalRetenciones1));
+  setText('iva-detail-neto', formatCurrency(ivaNeto));
+}
+
+window.deletePurchase = function(id) {
+  state.purchases = state.purchases.filter(item => item.id !== id);
+  state.savePurchases();
+  renderFiscalView();
+  renderReportsView();
+  showToast('Compra eliminada.', 'success');
+};
+
+window.deleteExpense = function(id) {
+  state.expenses = state.expenses.filter(item => item.id !== id);
+  state.saveExpenses();
+  renderFiscalView();
+  renderReportsView();
+  showToast('Gasto eliminado.', 'success');
+};
+
 // --- MÓDULO 3: HISTORIAL DE VENTAS ---
 function renderSalesView() {
   const container = document.getElementById('sales-history-tbody');
@@ -1046,9 +1718,11 @@ function renderSalesView() {
 }
 
 window.viewSaleVoucher = function(saleId) {
-  const sale = state.sales.find(s => s.id === saleId);
+  const sale = state.sales.find(s => String(s.id) === String(saleId));
   if (sale) {
     openVoucherModal(sale);
+  } else {
+    showToast('No se encontró la venta para mostrar el comprobante.', 'warning');
   }
 };
 
@@ -1102,10 +1776,10 @@ function renderInventoryView() {
         <td class="py-3 px-4 text-center">
           <button
             class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-brand-pearl hover:bg-white border border-line text-ink/70 hover:text-clay"
-            onclick="window.quickRestock('${p.id}')"
-            title="Añadir 5 unidades"
+            onclick="window.openRestockModal('${p.id}')"
+            title="Reponer stock"
           >
-            +5 unidades
+            Reponer
           </button>
         </td>
       </tr>
@@ -1113,15 +1787,18 @@ function renderInventoryView() {
   }).join('');
 }
 
-window.quickRestock = function(productId) {
-  const p = state.products.find(item => item.id === productId);
-  if (p) {
-    p.stock += 5;
-    state.saveProducts();
-    renderInventoryView();
-    renderPosCatalog();
-    showToast(`Stock de "${p.name}" actualizado a ${p.stock} unidades.`, 'success');
-  }
+window.openRestockModal = function(productId) {
+  const product = state.products.find(item => String(item.id) === String(productId));
+  const modal = document.getElementById('restock-modal');
+  const nameEl = document.getElementById('restock-product-name');
+  const input = document.getElementById('restock-quantity');
+  if (!product || !modal || !nameEl || !input) return;
+
+  state.pendingRestockId = productId;
+  nameEl.textContent = product.name;
+  input.value = '';
+  modal.classList.remove('hidden');
+  input.focus();
 };
 
 // --- MODAL DE COMPROBANTE TRIBUTARIO (DTE) ---

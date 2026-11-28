@@ -4,6 +4,10 @@
    Ejecutar con SSMS o:
    sqlcmd -S localhost -U sa -P "TuPassword" -i db\schema.sql */
 
+SET QUOTED_IDENTIFIER ON;
+SET ANSI_NULLS ON;
+GO
+
 IF DB_ID('PerlaDeOriente') IS NULL
 BEGIN
     CREATE DATABASE PerlaDeOriente;

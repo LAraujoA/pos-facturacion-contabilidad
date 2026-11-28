@@ -34,7 +34,7 @@ export const CHART_OF_ACCOUNTS = {
   RETENTION_ASSET: {
     code: '1105',
     name: 'Pagos a Cuenta y Retenciones de Impuesto',
-    subCode: '110502',
+    subCode: '110503',
     subName: 'Anticipo IVA Retenido 1% (Gran Contribuyente)',
     type: 'ACTIVO',
     normalBalance: 'DEUDOR'
@@ -56,6 +56,45 @@ export const CHART_OF_ACCOUNTS = {
     normalBalance: 'ACREEDOR'
   }
 };
+
+/**
+ * Clasificación de las cuentas del plan contable de SQL Server.
+ * Se usa para los reportes cuando la API no envía el tipo de cuenta.
+ */
+const ACCOUNT_CLASSIFICATION = {
+  '1101|110101': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1101|110102': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1102|110201': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1105|110501': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1105|110502': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1105|110503': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1201|120101': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '2011|201101': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '2107|210701': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '3101|310101': { type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
+  '5101|510101': { type: 'INGRESOS', normalBalance: 'ACREEDOR' },
+  '5101|510102': { type: 'INGRESOS', normalBalance: 'DEUDOR' },
+  '6101|610101': { type: 'COSTOS', normalBalance: 'DEUDOR' },
+  '7101|710101': { type: 'GASTOS', normalBalance: 'DEUDOR' },
+  '7102|710101': { type: 'GASTOS', normalBalance: 'DEUDOR' }
+};
+
+function classifyAccount(row = {}) {
+  const code = String(row.code || '');
+  const subCode = String(row.subCode || '');
+  const key = `${code}|${subCode}`;
+
+  if (ACCOUNT_CLASSIFICATION[key]) return ACCOUNT_CLASSIFICATION[key];
+  if (row.type) return { type: row.type, normalBalance: row.normalBalance || 'DEUDOR' };
+
+  const firstDigit = code.charAt(0);
+  if (firstDigit === '1') return { type: 'ACTIVO', normalBalance: 'DEUDOR' };
+  if (firstDigit === '2') return { type: 'PASIVO', normalBalance: 'ACREEDOR' };
+  if (firstDigit === '3') return { type: 'PATRIMONIO', normalBalance: 'ACREEDOR' };
+  if (firstDigit === '4' || firstDigit === '5') return { type: 'INGRESOS', normalBalance: 'ACREEDOR' };
+  if (firstDigit === '6') return { type: 'COSTOS', normalBalance: 'DEUDOR' };
+  return { type: 'GASTOS', normalBalance: 'DEUDOR' };
+}
 
 /**
  * Genera la partida de diario contable a partir de una venta realizada.
@@ -195,18 +234,24 @@ export function generateTAccounts(journalEntries = []) {
 
   journalEntries.forEach(entry => {
     entry.rows.forEach(row => {
-      const key = row.code;
+      const key = `${row.code}|${row.subCode || ''}`;
+      const classification = classifyAccount(row);
+
       if (!accountMap[key]) {
         accountMap[key] = {
           code: row.code,
           name: row.accountName,
-          subName: row.subName,
+          subCode: row.subCode || '',
+          subName: row.subName || row.accountName,
+          type: classification.type,
+          normalBalance: classification.normalBalance,
           debits: [],
           credits: [],
           totalDebit: 0,
           totalCredit: 0,
           saldoDeudor: 0,
-          saldoAcreedor: 0
+          saldoAcreedor: 0,
+          saldoNatural: 0
         };
       }
 
@@ -234,20 +279,102 @@ export function generateTAccounts(journalEntries = []) {
 
   // Determinar saldos finales de cada Cuenta T
   const tAccounts = Object.values(accountMap).map(acc => {
-    if (acc.totalDebit >= acc.totalCredit) {
-      acc.saldoDeudor = roundCurrency(acc.totalDebit - acc.totalCredit);
+    const difference = roundCurrency(acc.totalDebit - acc.totalCredit);
+
+    if (difference >= 0) {
+      acc.saldoDeudor = difference;
       acc.saldoAcreedor = 0.00;
     } else {
-      acc.saldoAcreedor = roundCurrency(acc.totalCredit - acc.totalDebit);
       acc.saldoDeudor = 0.00;
+      acc.saldoAcreedor = roundCurrency(-difference);
     }
+
+    const debitNormal = ['ACTIVO', 'COSTOS', 'GASTOS'].includes(acc.type);
+    acc.saldoNatural = debitNormal ? difference : roundCurrency(-difference);
+
     return acc;
   });
 
-  // Ordenar por código contable
-  tAccounts.sort((a, b) => a.code.localeCompare(b.code));
+  tAccounts.sort((a, b) =>
+    a.code.localeCompare(b.code) || a.subCode.localeCompare(b.subCode)
+  );
 
   return tAccounts;
+}
+
+/**
+ * Balance de comprobación: sumas de debe/haber y saldos por cuenta.
+ */
+export function generateTrialBalance(journalEntries = []) {
+  const accounts = generateTAccounts(journalEntries);
+  const totalDebit = roundCurrency(accounts.reduce((sum, acc) => sum + acc.totalDebit, 0));
+  const totalCredit = roundCurrency(accounts.reduce((sum, acc) => sum + acc.totalCredit, 0));
+
+  return {
+    accounts,
+    totalDebit,
+    totalCredit,
+    difference: roundCurrency(totalDebit - totalCredit),
+    balanced: Math.abs(totalDebit - totalCredit) < 0.009
+  };
+}
+
+/**
+ * Estado de resultados: ingresos - costos - gastos = utilidad del ejercicio.
+ */
+export function generateIncomeStatement(journalEntries = []) {
+  const accounts = generateTAccounts(journalEntries);
+  const revenueAccounts = accounts.filter(acc => acc.type === 'INGRESOS');
+  const costAccounts = accounts.filter(acc => acc.type === 'COSTOS');
+  const expenseAccounts = accounts.filter(acc => acc.type === 'GASTOS');
+
+  const sumBalances = list => roundCurrency(list.reduce((sum, acc) => sum + acc.saldoNatural, 0));
+
+  const totalRevenue = sumBalances(revenueAccounts);
+  const totalCost = sumBalances(costAccounts);
+  const totalExpense = sumBalances(expenseAccounts);
+
+  return {
+    revenueAccounts,
+    costAccounts,
+    expenseAccounts,
+    totalRevenue,
+    totalCost,
+    totalExpense,
+    utilidadNeta: roundCurrency(totalRevenue - totalCost - totalExpense)
+  };
+}
+
+/**
+ * Balance general: activo = pasivo + patrimonio (incluye la utilidad del ejercicio).
+ */
+export function generateBalanceSheet(journalEntries = []) {
+  const accounts = generateTAccounts(journalEntries);
+  const assets = accounts.filter(acc => acc.type === 'ACTIVO');
+  const liabilities = accounts.filter(acc => acc.type === 'PASIVO');
+  const equityAccounts = accounts.filter(acc => acc.type === 'PATRIMONIO');
+  const income = generateIncomeStatement(journalEntries);
+
+  const sumBalances = list => roundCurrency(list.reduce((sum, acc) => sum + acc.saldoNatural, 0));
+
+  const totalAssets = sumBalances(assets);
+  const totalLiabilities = sumBalances(liabilities);
+  const totalEquityDirect = sumBalances(equityAccounts);
+  const totalEquity = roundCurrency(totalEquityDirect + income.utilidadNeta);
+  const totalLiabilitiesAndEquity = roundCurrency(totalLiabilities + totalEquity);
+
+  return {
+    assets,
+    liabilities,
+    equityAccounts,
+    utilidadNeta: income.utilidadNeta,
+    totalAssets,
+    totalLiabilities,
+    totalEquityDirect,
+    totalEquity,
+    totalLiabilitiesAndEquity,
+    balanced: Math.abs(totalAssets - totalLiabilitiesAndEquity) < 0.009
+  };
 }
 
 /**

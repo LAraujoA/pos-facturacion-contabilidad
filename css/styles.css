@@ -162,6 +162,36 @@ button:not(:disabled),
   }
 }
 
+/* Impresión de reportes: solo la pestaña activa de Reportes */
+@media print {
+  body.printing-report * {
+    visibility: hidden !important;
+  }
+  body.printing-report #view-reports,
+  body.printing-report #view-reports * {
+    visibility: visible !important;
+  }
+  body.printing-report #view-reports {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.printing-report #view-reports .overflow-y-auto,
+  body.printing-report #view-reports .overflow-x-auto {
+    overflow: visible !important;
+  }
+  body.printing-report .no-print {
+    display: none !important;
+  }
+  body.printing-report #view-reports .app-panel {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+
 /* Movimiento reducido */
 @media (prefers-reduced-motion: reduce) {
   button:active:not(:disabled),
