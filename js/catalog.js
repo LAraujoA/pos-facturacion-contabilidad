@@ -13,6 +13,7 @@ export const INITIAL_PRODUCTS = [
     price: 749.00, // Precio base sin IVA
     stock: 5,
     icon: 'sofa',
+    image: 'img/products/mub-001.jpg',
     warranty: '2 años en estructura de madera'
   },
   {
@@ -24,6 +25,7 @@ export const INITIAL_PRODUCTS = [
     price: 589.00,
     stock: 4,
     icon: 'table',
+    image: 'img/products/mub-002.jpg',
     warranty: '2 años en acabados y estructura'
   },
   {
@@ -35,6 +37,7 @@ export const INITIAL_PRODUCTS = [
     price: 430.00,
     stock: 8,
     icon: 'bed',
+    image: 'img/products/mub-003.jpg',
     warranty: '5 años en colchón ortopédico'
   },
   {
@@ -46,6 +49,7 @@ export const INITIAL_PRODUCTS = [
     price: 315.00,
     stock: 6,
     icon: 'wardrobe',
+    image: 'img/products/mub-004.jpg',
     warranty: '1 año en herrajes'
   },
   {
@@ -57,6 +61,7 @@ export const INITIAL_PRODUCTS = [
     price: 625.00,
     stock: 7,
     icon: 'fridge',
+    image: 'img/products/lnb-001.jpg',
     warranty: '10 años en compresor, 1 año total'
   },
   {
@@ -68,6 +73,7 @@ export const INITIAL_PRODUCTS = [
     price: 699.00,
     stock: 5,
     icon: 'washing-machine',
+    image: 'img/products/lnb-002.jpg',
     warranty: '10 años en motor, 1 año en componentes'
   },
   {
@@ -79,6 +85,7 @@ export const INITIAL_PRODUCTS = [
     price: 379.00,
     stock: 9,
     icon: 'cooker',
+    image: 'img/products/lnb-003.jpg',
     warranty: '1 año de fábrica'
   },
   {
@@ -90,6 +97,7 @@ export const INITIAL_PRODUCTS = [
     price: 145.00,
     stock: 12,
     icon: 'microwave',
+    image: 'img/products/lnb-004.jpg',
     warranty: '1 año de fábrica'
   },
   {
@@ -101,6 +109,7 @@ export const INITIAL_PRODUCTS = [
     price: 489.00,
     stock: 10,
     icon: 'tv',
+    image: 'img/products/tec-001.jpg',
     warranty: '1 año de garantía oficial Samsung'
   },
   {
@@ -112,6 +121,7 @@ export const INITIAL_PRODUCTS = [
     price: 849.00,
     stock: 4,
     icon: 'tv-large',
+    image: 'img/products/tec-002.jpg',
     warranty: '1 año de garantía oficial LG'
   },
   {
@@ -123,6 +133,7 @@ export const INITIAL_PRODUCTS = [
     price: 195.00,
     stock: 11,
     icon: 'speaker',
+    image: 'img/products/tec-003.jpg',
     warranty: '1 año de garantía JBL'
   },
   {
@@ -134,6 +145,7 @@ export const INITIAL_PRODUCTS = [
     price: 439.00,
     stock: 6,
     icon: 'ac',
+    image: 'img/products/tec-004.jpg',
     warranty: '5 años en compresor, 1 año en tarjeta'
   }
 ];

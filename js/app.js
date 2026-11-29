@@ -3,7 +3,7 @@
  * Comercial Perla de Oriente S.A. de C.V.
  */
 
-import { INITIAL_PRODUCTS, CATEGORIES } from './catalog.js';
+import { INITIAL_PRODUCTS, CATEGORIES } from './catalog.js?v=fotos';
 import {
   TAX_CONFIG,
   calculateInvoiceTotals,
@@ -22,7 +22,7 @@ import {
   generateBalanceSheet,
   generateF07Summary
 } from './accounting.js';
-import { api } from './api.js';
+import { api } from './api.js?v=fotos';
 
 // Claves de almacenamiento local
 const STORAGE_KEYS = {
@@ -82,12 +82,17 @@ class AppState {
   }
 
   loadProducts() {
+    let products;
     try {
       const data = localStorage.getItem(STORAGE_KEYS.PRODUCTS);
-      return data ? JSON.parse(data) : [...INITIAL_PRODUCTS];
+      products = data ? JSON.parse(data) : [...INITIAL_PRODUCTS];
     } catch {
-      return [...INITIAL_PRODUCTS];
+      products = [...INITIAL_PRODUCTS];
     }
+    return products.map(product => {
+      const seed = INITIAL_PRODUCTS.find(item => item.code === product.code || item.id === product.id);
+      return seed?.image ? { ...product, image: seed.image } : product;
+    });
   }
 
   saveProducts() {
@@ -160,7 +165,7 @@ function setApiStatus(online) {
   if (!el) return;
   const dot = el.querySelector('span');
   const label = el.lastElementChild;
-  if (dot) dot.className = `w-2 h-2 rounded-full ${online ? 'bg-emerald-400' : 'bg-white/40'}`;
+  if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${online ? 'bg-moss' : 'bg-slate-400'}`;
   if (label) label.textContent = online ? 'API en línea' : 'API local';
 }
 
@@ -456,9 +461,9 @@ export function switchTab(tabName) {
   document.querySelectorAll('[data-nav-tab]').forEach(btn => {
     const isCurrent = btn.getAttribute('data-nav-tab') === tabName;
     if (isCurrent) {
-      btn.className = 'app-nav-active w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs font-semibold text-left bg-white/10 text-white border border-white/10';
+      btn.className = 'app-nav-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-left bg-ink text-white';
     } else {
-      btn.className = 'w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs text-white/60 hover:bg-white/10 hover:text-white text-left border border-transparent';
+      btn.className = 'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left';
     }
   });
 
@@ -499,8 +504,8 @@ function initSearchAndFilters() {
       <button
         class="category-pill px-3 py-1.5 rounded-full text-xs font-medium ${
           state.selectedCategory === cat
-            ? 'bg-white text-ink shadow-sm border border-line'
-            : 'bg-transparent text-ink/60 border border-line hover:border-clay/40 hover:text-ink'
+            ? 'bg-ink text-white border border-ink'
+            : 'bg-white text-slate-600 border border-line hover:text-ink'
         }"
         data-category="${cat}"
       >
@@ -516,9 +521,9 @@ function initSearchAndFilters() {
       document.querySelectorAll('.category-pill').forEach(b => {
         const isCurrent = b.getAttribute('data-category') === state.selectedCategory;
         if (isCurrent) {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-white text-ink shadow-sm border border-line';
+          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-ink text-white border border-ink';
         } else {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-transparent text-ink/60 border border-line hover:border-clay/40 hover:text-ink';
+          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-white text-slate-600 border border-line hover:text-ink';
         }
       });
 
@@ -709,62 +714,40 @@ function renderPosCatalog() {
 
     // Icono SVG según categoría/tipo de artículo
     const iconSvg = getProductIcon(p.icon);
+    const photo = p.image || INITIAL_PRODUCTS.find(item => item.code === p.code)?.image || '';
 
     return `
-      <article class="app-card bg-white rounded-2xl border border-line overflow-hidden flex flex-col group ${
+      <article class="app-card bg-white rounded-2xl border border-line overflow-hidden flex flex-col ${
         isOutOfStock ? 'opacity-60 pointer-events-none' : ''
       }">
-        <div class="relative h-28 m-2.5 rounded-xl bg-brand-pearlLight border border-line flex items-center justify-center overflow-hidden">
-          <div class="text-brand-navy group-hover:scale-105 transition-transform duration-200">
-            ${iconSvg}
-          </div>
-          <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-full ${
-            isOutOfStock
-              ? 'bg-rose-500 text-white'
-              : availableStock <= 2
-              ? 'bg-clay text-white'
-              : 'bg-moss text-white'
-          }">
-            ${isOutOfStock ? 'Agotado' : `${availableStock} disponibles`}
-          </span>
-          <span class="absolute bottom-2 left-2 text-[10px] font-mono text-ink/50 bg-white/90 px-1.5 py-0.5 rounded-md">
-            ${p.code}
+        <div class="relative h-36 m-2.5 rounded-xl bg-brand-pearl overflow-hidden">
+          ${photo
+            ? `<img src="${photo}" alt="" class="absolute inset-0 h-full w-full object-cover">`
+            : `<div class="absolute inset-0 flex items-center justify-center text-ink">${iconSvg}</div>`}
+          <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 bg-white text-ink">
+            ${isOutOfStock ? 'Agotado' : `${availableStock} disp.`}
           </span>
         </div>
 
-        <div class="px-4 pb-3 flex-1">
-          <span class="inline-block text-[10px] font-semibold text-clay bg-clay/10 px-2 py-0.5 rounded-md mb-1.5">
-            ${p.category}
-          </span>
-          <h3 class="text-sm font-bold text-ink line-clamp-2 leading-tight" title="${p.name}">${p.name}</h3>
-          <p class="text-[11px] text-ink/55 mt-1 line-clamp-2">${p.description}</p>
-        </div>
-
-        <div class="mx-2.5 mb-2.5 app-inset p-2.5">
-          <div class="flex items-baseline justify-between gap-2">
+        <div class="px-3.5 pb-3.5 flex-1 flex flex-col">
+          <p class="font-mono text-[10px] tracking-[0.08em] uppercase text-slate-500">${p.code}</p>
+          <h3 class="text-[15px] font-semibold text-ink line-clamp-2 leading-snug tracking-tight mt-1" title="${p.name}">${p.name}</h3>
+          <p class="text-[12px] text-slate-600 mt-1 line-clamp-2">${p.description}</p>
+          <div class="mt-auto pt-3 flex items-end justify-between gap-2">
             <div>
-              <span class="text-[10px] text-ink/50 block">Neto</span>
-              <span class="text-xs font-semibold font-mono text-ink/75 app-num">${formatCurrency(p.price)}</span>
+              <p class="text-[11px] text-slate-500">Con IVA</p>
+              <p class="text-[20px] font-semibold tracking-tight text-ink app-num leading-none">${formatCurrency(priceWithIva)}</p>
             </div>
-            <div class="text-right">
-              <span class="text-[10px] text-clay font-semibold block">Con IVA</span>
-              <span class="text-base font-bold font-mono text-ink app-num">${formatCurrency(priceWithIva)}</span>
-            </div>
+            <button
+              class="shrink-0 py-1.5 px-3 rounded-full text-[12px] font-medium border border-line bg-white hover:bg-paper ${
+                isOutOfStock ? 'text-ink/30 cursor-not-allowed' : 'text-ink'
+              }"
+              onclick="window.addToCart('${p.id}')"
+              ${isOutOfStock ? 'disabled' : ''}
+            >
+              ${isOutOfStock ? 'Sin stock' : 'Agregar'}
+            </button>
           </div>
-          <button
-            class="mt-2.5 w-full py-2 px-3 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 ${
-              isOutOfStock
-                ? 'bg-brand-pearl text-ink/40 cursor-not-allowed'
-                : 'bg-brand-navy hover:bg-brand-dark text-white'
-            }"
-            onclick="window.addToCart('${p.id}')"
-            ${isOutOfStock ? 'disabled' : ''}
-          >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M12 6v6m0 0v6m0-6h6m-6 0H6"></path>
-            </svg>
-            <span>${isOutOfStock ? 'Sin stock' : 'Agregar al ticket'}</span>
-          </button>
         </div>
       </article>
     `;
@@ -837,12 +820,9 @@ function renderCart() {
 
   if (state.cart.length === 0) {
     container.innerHTML = `
-      <div class="h-48 flex flex-col items-center justify-center text-ink/50 text-center px-4">
-        <svg class="w-12 h-12 mb-2 text-ink/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M16 11V7a4 4 0 00-8 0v4M5 9h14l1 12H4L5 9z"></path>
-        </svg>
-        <p class="text-sm font-semibold text-ink/70">Ticket vacío</p>
-        <p class="text-xs text-ink/50 mt-1">Elige productos a la izquierda para empezar.</p>
+      <div class="py-8 text-center px-4">
+        <p class="text-[15px] font-semibold tracking-tight text-ink">Todavía no hay productos</p>
+        <p class="text-[12px] text-slate-500 mt-1">Agrega algo del catálogo para ver el total.</p>
       </div>
     `;
     renderCartTotals();
@@ -1745,12 +1725,22 @@ function renderInventoryView() {
     const isOutOfStock = p.stock <= 0;
     const isLow = p.stock > 0 && p.stock <= 2;
 
+    const photo = p.image || INITIAL_PRODUCTS.find(item => item.code === p.code)?.image || '';
+    const thumb = photo
+      ? `<img src="${photo}" alt="" class="w-10 h-10 rounded-lg object-cover bg-brand-pearl shrink-0">`
+      : `<span class="w-10 h-10 rounded-lg bg-brand-pearl text-ink flex items-center justify-center shrink-0">${getProductIcon(p.icon)}</span>`;
+
     return `
       <tr class="hover:bg-brand-pearlLight transition-colors">
         <td class="py-3 px-4 font-mono font-bold text-ink/70">${p.code}</td>
         <td class="py-3 px-4">
-          <p class="font-semibold text-ink text-xs">${p.name}</p>
-          <p class="text-[11px] text-ink/55">${p.description}</p>
+          <div class="flex items-center gap-3">
+            ${thumb}
+            <div class="min-w-0">
+              <p class="font-semibold text-ink text-xs">${p.name}</p>
+              <p class="text-[11px] text-ink/55">${p.description}</p>
+            </div>
+          </div>
         </td>
         <td class="py-3 px-4">
           <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">
@@ -1995,7 +1985,7 @@ function showToast(message, type = 'info') {
 
   toastMsg.textContent = message;
 
-  let bgClass = 'bg-ink border-line text-white';
+  let bgClass = 'bg-ink border-ink text-white';
   if (type === 'success') bgClass = 'bg-moss border-moss text-white';
   if (type === 'warning') bgClass = 'bg-clay border-clay text-white';
   if (type === 'error') bgClass = 'bg-rose-700 border-rose-500 text-white';

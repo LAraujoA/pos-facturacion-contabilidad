@@ -1,81 +1,82 @@
 /**
- * Configuración de Tailwind CSS (modo CDN).
- * Se carga JUSTO DESPUÉS de https://cdn.tailwindcss.com en index.html.
- *
- * Dirección: tinta oscura + papel. Los contenedores no son cajas planas:
- * tienen cabecera, cuerpo y pie con sombras suaves y divisores cálidos.
+ * Tokens visuales alineados al sitio de Keyvo (Host Grotesk, bosque, menta).
+ * Se carga justo después de https://cdn.tailwindcss.com.
  */
 tailwind.config = {
   theme: {
     extend: {
       colors: {
         brand: {
-          navy: '#173247',
-          dark: '#0E2231',
-          gold: '#D29A5B',
-          pearl: '#EFE6D8',
-          pearlLight: '#FAF6F0'
+          navy: '#032304',
+          dark: '#021a03',
+          gold: '#C5FBC6',
+          pearl: '#F7F8F6',
+          pearlLight: '#F7F8F6'
         },
-        paper: '#F3EDE4',
-        ink: '#1F2D38',
-        line: '#DCD0C0',
-        clay: '#B4632F',
-        moss: '#356B4E',
+        paper: '#F4F6F3',
+        ink: '#032304',
+        line: '#E3E7E2',
+        clay: '#C45C1A',
+        moss: '#095F0A',
         slate: {
-          50: '#FAF6F0',
-          100: '#F3EDE4',
-          200: '#DCD0C0',
-          300: '#C6B8A5',
-          400: '#948977',
-          500: '#6B6459',
-          600: '#4E5558',
-          700: '#36434C',
-          800: '#27343E',
-          900: '#1B2730',
-          950: '#131C24'
+          50: '#F7F8F6',
+          100: '#F4F6F3',
+          200: '#E3E7E2',
+          300: '#C9D0C8',
+          400: '#8B918A',
+          500: '#6E746D',
+          600: '#4A4E49',
+          700: '#2B372A',
+          800: '#132013',
+          900: '#032304',
+          950: '#021a03'
         },
         emerald: {
-          50: '#EAF3ED',
-          100: '#D4E8DC',
-          200: '#B2D5C0',
-          300: '#8CBCA0',
-          400: '#639D7C',
-          500: '#437C5D',
-          600: '#356B4E',
-          700: '#2B5741',
-          800: '#234634',
-          950: '#14291E'
+          50: '#F3FBF3',
+          100: '#DDF8DE',
+          200: '#C5FBC6',
+          300: '#8BF78D',
+          400: '#3DDC40',
+          500: '#12BE15',
+          600: '#0E8F10',
+          700: '#095F0A',
+          800: '#063F07',
+          950: '#032304'
         },
         amber: {
-          50: '#FBF0E3',
-          100: '#F5DEBF',
-          200: '#EDC393',
-          300: '#E0A365',
-          400: '#D1833E',
-          500: '#B4632F',
-          600: '#9A5127',
-          700: '#7C3E1F',
-          800: '#623118',
-          950: '#35190D'
+          50: '#FFF4EC',
+          100: '#FFE4D2',
+          200: '#F8C7A4',
+          300: '#E99A62',
+          400: '#D4763A',
+          500: '#C45C1A',
+          600: '#A34A14',
+          700: '#7C3810',
+          800: '#5C2A0C',
+          950: '#2E1406'
         },
         blue: {
-          50: '#EDF3F7',
-          100: '#D6E5EE',
-          200: '#B7D0DE',
-          500: '#4A7D9A',
-          600: '#3A6A86',
-          700: '#2F566F'
+          50: '#F3F6F3',
+          100: '#E3E7E2',
+          200: '#C9D0C8',
+          500: '#4A4E49',
+          600: '#2B372A',
+          700: '#032304'
         },
-        sky: { 400: '#5D8FAB' }
+        sky: { 400: '#6E746D' }
       },
       fontFamily: {
-        sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
-        mono: ['"JetBrains Mono"', 'monospace']
+        sans: ['"Host Grotesk"', 'system-ui', 'sans-serif'],
+        mono: ['"Azeret Mono"', 'ui-monospace', 'monospace']
       },
       boxShadow: {
-        panel: '0 1px 2px rgba(31,45,56,.05), 0 14px 30px -22px rgba(31,45,56,.45)',
-        insetSoft: 'inset 0 1px 0 rgba(255,255,255,.7)',
-        lift: '0 10px 28px -16px rgba(31,45,56,.5)'
+        panel: 'none',
+        insetSoft: 'none',
+        lift: 'none'
+      },
+      borderRadius: {
+        xl: '12px',
+        '2xl': '16px'
       }
     }
   }
