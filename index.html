@@ -485,6 +485,7 @@
               <button data-report-tab="income" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Resultados</button>
               <button data-report-tab="balance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance general</button>
               <button data-report-tab="f07" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">F-07</button>
+              <button data-report-tab="tAccounts" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Esquema T</button>
               <button id="btn-generate-report" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
                 Generar reporte
@@ -755,6 +756,41 @@
                 Este panel es una simulación didáctica y no sustituye la declaración oficial F-07 de Hacienda.
               </p>
             </div>
+          </div>
+
+          <div data-report-panel="tAccounts" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div class="app-panel-head flex-wrap justify-between gap-3">
+                <div>
+                  <h3 class="text-xs font-bold text-ink">Libro mayor — esquemas de cuentas "T"</h3>
+                  <p class="text-[11px] text-ink/50">Debe a la izquierda, haber a la derecha. Saldos calculados desde los asientos registrados.</p>
+                </div>
+                <div id="report-taccounts-badge"></div>
+              </div>
+              <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Cuentas del libro</p>
+                  <p id="report-taccounts-count" class="text-xl font-bold font-mono text-ink app-num mt-1">23</p>
+                </div>
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Con movimiento</p>
+                  <p id="report-taccounts-active" class="text-xl font-bold font-mono text-ink app-num mt-1">0</p>
+                </div>
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Suma debe</p>
+                  <p id="report-taccounts-debit" class="text-xl font-bold font-mono text-moss app-num mt-1">$0.00</p>
+                </div>
+                <div class="p-4 bg-brand-pearlLight">
+                  <p class="text-[11px] font-medium text-ink/55">Suma haber</p>
+                  <p id="report-taccounts-credit" class="text-xl font-bold font-mono text-brand-navy app-num mt-1">$0.00</p>
+                </div>
+              </div>
+              <p class="px-4 py-2.5 text-[11px] text-ink/50 border-t border-line">
+                La cuenta resumen de efectivo consolida Caja y Bancos; por eso no se duplica en las sumas de debe y haber.
+              </p>
+            </div>
+
+            <div id="report-taccounts-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-4"></div>
           </div>
         </div>
       </section>

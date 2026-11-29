@@ -71,7 +71,14 @@ const ACCOUNT_CLASSIFICATION = {
   '1201|120101': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
   '2011|201101': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
   '2107|210701': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '2108|210801': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '2109|210901': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '2110|211001': { type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  '1501|150101': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  '1501|150102': { type: 'ACTIVO', normalBalance: 'ACREEDOR' },
   '3101|310101': { type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
+  '3102|310201': { type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
+  '3103|310301': { type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
   '5101|510101': { type: 'INGRESOS', normalBalance: 'ACREEDOR' },
   '5101|510102': { type: 'INGRESOS', normalBalance: 'DEUDOR' },
   '6101|610101': { type: 'COSTOS', normalBalance: 'DEUDOR' },
@@ -95,6 +102,38 @@ function classifyAccount(row = {}) {
   if (firstDigit === '6') return { type: 'COSTOS', normalBalance: 'DEUDOR' };
   return { type: 'GASTOS', normalBalance: 'DEUDOR' };
 }
+
+/**
+ * Plan de cuentas del Libro Mayor (esquemas T) de Comercial Perla de Oriente.
+ * Respeta el orden y la numeración del libro mayor de la empresa.
+ * La cuenta 1101|110100 es un resumen de Caja (110101) y Bancos (110102),
+ * por eso no recibe asientos propios: consolida ambas subcuentas.
+ */
+export const LIBRO_MAYOR_CHART = [
+  { numero: 1, code: '1101', subCode: '110100', name: 'Efectivo y equivalentes', subName: 'Resumen de caja y bancos', type: 'ACTIVO', normalBalance: 'DEUDOR', incluye: ['110101', '110102'] },
+  { numero: 2, code: '1102', subCode: '110201', name: 'Cuentas por cobrar', subName: 'Clientes nacionales', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 3, code: '1201', subCode: '120101', name: 'Inventarios', subName: 'Mercaderías', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 4, code: '1105', subCode: '110501', name: 'IVA crédito fiscal', subName: 'Impuesto pagado en compras', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 5, code: '1105', subCode: '110502', name: 'Remanente IVA crédito fiscal', subName: 'Saldo a favor del contribuyente', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 6, code: '1501', subCode: '150101', name: 'Propiedad, planta y equipo', subName: 'Activo fijo', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 7, code: '2011', subCode: '201101', name: 'Cuentas por pagar', subName: 'Proveedores nacionales', type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  { numero: 8, code: '2107', subCode: '210701', name: 'IVA débito fiscal', subName: 'Impuesto cobrado en ventas', type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  { numero: 9, code: '3101', subCode: '310101', name: 'Capital', subName: 'Capital social', type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
+  { numero: 10, code: '5101', subCode: '510101', name: 'Ventas', subName: 'Ingresos por mercaderías', type: 'INGRESOS', normalBalance: 'ACREEDOR' },
+  { numero: 11, code: '5101', subCode: '510102', name: 'Devoluciones sobre ventas', subName: 'Descuentos y devoluciones', type: 'INGRESOS', normalBalance: 'DEUDOR' },
+  { numero: 12, code: '6101', subCode: '610101', name: 'Costo de ventas', subName: 'Costo de mercaderías vendidas', type: 'COSTOS', normalBalance: 'DEUDOR' },
+  { numero: 13, code: '1101', subCode: '110101', name: 'Caja', subName: 'Caja general - terminal POS 01', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 14, code: '1101', subCode: '110102', name: 'Bancos', subName: 'Bancos / pasarela de tarjetas', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 15, code: '7101', subCode: '710101', name: 'Gastos de administración', subName: 'Gastos generales', type: 'GASTOS', normalBalance: 'DEUDOR' },
+  { numero: 16, code: '7102', subCode: '710101', name: 'Gastos de ventas', subName: 'Gastos comerciales', type: 'GASTOS', normalBalance: 'DEUDOR' },
+  { numero: 17, code: '2108', subCode: '210801', name: 'Retenciones por pagar', subName: 'Retención 1% a Hacienda', type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  { numero: 18, code: '2110', subCode: '211001', name: 'Obligaciones laborales por pagar', subName: 'Sueldos y prestaciones', type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  { numero: 19, code: '3102', subCode: '310201', name: 'Pérdidas y ganancias', subName: 'Cuenta de cierre', type: 'PATRIMONIO', normalBalance: 'ACREEDOR' },
+  { numero: 20, code: '1105', subCode: '110503', name: 'Impuestos pagados por anticipado', subName: 'Anticipo de impuestos', type: 'ACTIVO', normalBalance: 'DEUDOR' },
+  { numero: 21, code: '1501', subCode: '150102', name: 'Depreciación acumulada', subName: 'Cuenta contraactivo', type: 'ACTIVO', normalBalance: 'ACREEDOR' },
+  { numero: 22, code: '2109', subCode: '210901', name: 'Impuestos por pagar', subName: 'Impuestos retenidos', type: 'PASIVO', normalBalance: 'ACREEDOR' },
+  { numero: 23, code: '3103', subCode: '310301', name: 'Utilidad del ejercicio', subName: 'Resultado del periodo', type: 'PATRIMONIO', normalBalance: 'ACREEDOR' }
+];
 
 /**
  * Genera la partida de diario contable a partir de una venta realizada.
@@ -300,6 +339,58 @@ export function generateTAccounts(journalEntries = []) {
   );
 
   return tAccounts;
+}
+
+/**
+ * Arma el Libro Mayor en esquemas T usando el plan completo de 23 cuentas.
+ * Las cuentas sin movimiento se devuelven igualmente, con saldos en cero,
+ * para que el libro siempre "abarque todas las cuentas" de la empresa.
+ */
+export function generateLibroMayor(journalEntries = []) {
+  const tAccounts = generateTAccounts(journalEntries);
+  const byKey = new Map(tAccounts.map(acc => [`${acc.code}|${acc.subCode}`, acc]));
+
+  return LIBRO_MAYOR_CHART.map(def => {
+    const keys = def.incluye
+      ? def.incluye.map(subCode => `${def.code}|${subCode}`)
+      : [`${def.code}|${def.subCode}`];
+    const sources = keys.map(key => byKey.get(key)).filter(Boolean);
+
+    const movements = field => sources
+      .flatMap(acc => acc[field].map(mov => ({ ...mov, code: acc.code, subCode: acc.subCode })))
+      .sort((a, b) =>
+        String(a.date || '').localeCompare(String(b.date || '')) ||
+        Number(a.entryNumber || 0) - Number(b.entryNumber || 0) ||
+        String(a.voucherNumber || '').localeCompare(String(b.voucherNumber || ''))
+      );
+
+    const debits = movements('debits');
+    const credits = movements('credits');
+    const totalDebit = roundCurrency(sources.reduce((sum, acc) => sum + acc.totalDebit, 0));
+    const totalCredit = roundCurrency(sources.reduce((sum, acc) => sum + acc.totalCredit, 0));
+    const difference = roundCurrency(totalDebit - totalCredit);
+    const debitNormal = ['ACTIVO', 'COSTOS', 'GASTOS'].includes(def.type);
+
+    return {
+      numero: def.numero,
+      code: def.code,
+      subCode: def.subCode,
+      name: def.name,
+      subName: def.subName,
+      type: def.type,
+      normalBalance: def.normalBalance,
+      esResumen: Boolean(def.incluye),
+      incluye: def.incluye || [],
+      debits,
+      credits,
+      totalDebit,
+      totalCredit,
+      saldoDeudor: difference >= 0 ? difference : 0,
+      saldoAcreedor: difference < 0 ? roundCurrency(-difference) : 0,
+      saldoNatural: debitNormal ? difference : roundCurrency(-difference),
+      hasMovements: debits.length + credits.length > 0
+    };
+  });
 }
 
 /**

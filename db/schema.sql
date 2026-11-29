@@ -105,7 +105,15 @@ INSERT dbo.CuentasContables (Codigo, SubCodigo, Nombre, SubNombre, Tipo, SaldoNo
  ('5101','510102',N'Ingresos por Actividades Ordinarias',N'Devoluciones sobre Ventas','INGRESOS','DEUDOR'),
  ('6101','610101',N'Costo de Ventas',N'Costo de Mercaderías Vendidas','COSTOS','DEUDOR'),
  ('7101','710101',N'Gastos de Administración',N'Gastos Generales','GASTOS','DEUDOR'),
- ('7102','710101',N'Gastos de Ventas',N'Gastos Comerciales','GASTOS','DEUDOR');
+ ('7102','710101',N'Gastos de Ventas',N'Gastos Comerciales','GASTOS','DEUDOR'),
+  ('1501','150101',N'Propiedad, Planta y Equipo',N'Activo Fijo','ACTIVO','DEUDOR'),
+  ('1501','150102',N'Depreciación Acumulada',N'Cuenta Contraactivo','ACTIVO','ACREEDOR'),
+  ('2011','201101',N'Cuentas por Pagar',N'Proveedores Nacionales','PASIVO','ACREEDOR'),
+  ('2108','210801',N'Retenciones por Pagar',N'Retención 1% a Hacienda','PASIVO','ACREEDOR'),
+  ('2109','210901',N'Impuestos por Pagar',N'Impuestos Retenidos','PASIVO','ACREEDOR'),
+  ('2110','211001',N'Obligaciones Laborales por Pagar',N'Sueldos y Prestaciones','PASIVO','ACREEDOR'),
+  ('3102','310201',N'Pérdidas y Ganancias',N'Cuenta de Cierre','PATRIMONIO','ACREEDOR'),
+  ('3103','310301',N'Utilidad del Ejercicio',N'Resultado del Periodo','PATRIMONIO','ACREEDOR');
 GO
 
 /* 3. Productos / inventario */

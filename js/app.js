@@ -17,6 +17,7 @@ import {
 import {
   createJournalEntry,
   calculateLedgerTotals,
+  generateLibroMayor,
   generateTrialBalance,
   generateIncomeStatement,
   generateBalanceSheet,
@@ -1313,6 +1314,7 @@ function renderReportsView() {
   const income = generateIncomeStatement(journalEntries);
   const balance = generateBalanceSheet(journalEntries);
   const f07 = generateF07Summary(state.sales);
+  const libroMayor = generateLibroMayor(journalEntries);
 
   const setText = (id, value) => {
     const el = document.getElementById(id);
@@ -1435,6 +1437,85 @@ function renderReportsView() {
   setText('report-f07-tfoot-ventas', formatCurrency(f07.totalVentasGravadas));
   setText('report-f07-tfoot-debito', formatCurrency(f07.totalDebitoFiscal));
   setText('report-f07-count', `${state.sales.length} ${state.sales.length === 1 ? 'venta' : 'ventas'}`);
+
+  // Libro Mayor en esquemas T: se muestran las 23 cuentas del plan, tengan o no movimiento.
+  setText('report-taccounts-count', libroMayor.length);
+  setText('report-taccounts-active', libroMayor.filter(acc => acc.hasMovements).length);
+  // La cuenta resumen #1 consolida Caja + Bancos; se excluye para no duplicar movimientos.
+  const cuentasDetalle = libroMayor.filter(acc => !acc.esResumen);
+  setText('report-taccounts-debit', formatCurrency(roundCurrency(cuentasDetalle.reduce((sum, acc) => sum + acc.totalDebit, 0))));
+  setText('report-taccounts-credit', formatCurrency(roundCurrency(cuentasDetalle.reduce((sum, acc) => sum + acc.totalCredit, 0))));
+  setHtml(
+    'report-taccounts-badge',
+    isEmpty ? pill('Sin movimientos', 'muted') : pill('Libro mayor actualizado', 'ok')
+  );
+
+  const tAccountsGrid = document.getElementById('report-taccounts-grid');
+  if (tAccountsGrid) {
+    const moveRow = (mov, side) => `
+      <div class="flex items-baseline justify-between gap-2 py-1 border-b border-line/70 last:border-0">
+        <span class="text-[10px] font-mono text-ink/45 truncate">
+          P${String(mov.entryNumber).padStart(4, '0')}${mov.voucherNumber ? ` · ${mov.voucherNumber}` : ''}
+        </span>
+        <span class="font-mono font-semibold app-num ${side === 'debit' ? 'text-moss' : 'text-brand-navy'}">
+          ${formatCurrency(mov.amount)}
+        </span>
+      </div>
+    `;
+
+    tAccountsGrid.innerHTML = libroMayor.map(acc => {
+      const saldoLabel = acc.saldoDeudor > 0
+        ? 'Saldo deudor'
+        : acc.saldoAcreedor > 0
+          ? 'Saldo acreedor'
+          : acc.hasMovements
+            ? 'Saldada'
+            : 'Sin movimiento';
+      const saldoValor = acc.saldoDeudor > 0
+        ? formatCurrency(acc.saldoDeudor)
+        : acc.saldoAcreedor > 0
+          ? formatCurrency(acc.saldoAcreedor)
+          : '—';
+
+      return `
+        <article class="app-panel overflow-hidden">
+          <div class="px-3 py-2.5 border-b border-line bg-brand-pearlLight/50">
+            <div class="flex items-start justify-between gap-2">
+              <div class="min-w-0">
+                <p class="text-xs font-bold text-ink leading-tight truncate">${acc.name}</p>
+                <p class="text-[10px] text-ink/50 truncate">${acc.subName}</p>
+              </div>
+              <span class="shrink-0 px-1.5 py-0.5 rounded font-mono text-[10px] font-bold text-ink/55 bg-brand-pearl border border-line">#${acc.numero}</span>
+            </div>
+            <p class="mt-1 font-mono text-[10px] text-ink/55">${acc.code} · ${acc.subCode} · ${acc.type}</p>
+            ${acc.esResumen ? `<p class="mt-0.5 text-[10px] text-clay">Resumen de ${acc.incluye.join(' + ')}</p>` : ''}
+          </div>
+          <div class="grid grid-cols-2 text-xs">
+            <div class="px-3 py-2 border-r-2 border-ink/70 min-h-[84px]">
+              <p class="app-kicker !text-[10px] text-moss mb-1">Debe</p>
+              <div class="border-t border-ink/60 pt-1">
+                ${acc.debits.length ? acc.debits.map(mov => moveRow(mov, 'debit')).join('') : '<p class="text-ink/30 font-mono text-[11px] pt-1">—</p>'}
+              </div>
+            </div>
+            <div class="px-3 py-2 min-h-[84px]">
+              <p class="app-kicker !text-[10px] text-brand-navy mb-1">Haber</p>
+              <div class="border-t border-ink/60 pt-1">
+                ${acc.credits.length ? acc.credits.map(mov => moveRow(mov, 'credit')).join('') : '<p class="text-ink/30 font-mono text-[11px] pt-1">—</p>'}
+              </div>
+            </div>
+          </div>
+          <div class="grid grid-cols-2 divide-x divide-line border-t border-line bg-brand-pearl font-mono font-bold text-xs">
+            <div class="px-3 py-2 text-right text-moss app-num">${formatCurrency(acc.totalDebit)}</div>
+            <div class="px-3 py-2 text-right text-brand-navy app-num">${formatCurrency(acc.totalCredit)}</div>
+          </div>
+          <div class="px-3 py-2 border-t border-line flex items-center justify-between gap-2 text-xs">
+            <span class="font-semibold text-ink/60">${saldoLabel}</span>
+            <span class="font-mono font-bold app-num ${acc.hasMovements ? 'text-ink' : 'text-ink/35'}">${saldoValor}</span>
+          </div>
+        </article>
+      `;
+    }).join('');
+  }
 }
 
 // --- MÓDULO 2.6: LIBROS FISCALES Y LIQUIDACIÓN ---
