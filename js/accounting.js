@@ -57,10 +57,6 @@ export const CHART_OF_ACCOUNTS = {
   }
 };
 
-/**
- * Clasificación de las cuentas del plan contable de SQL Server.
- * Se usa para los reportes cuando la API no envía el tipo de cuenta.
- */
 const ACCOUNT_CLASSIFICATION = {
   '1101|110101': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
   '1101|110102': { type: 'ACTIVO', normalBalance: 'DEUDOR' },
@@ -98,15 +94,12 @@ function classifyAccount(row = {}) {
 
 /**
  * Genera la partida de diario contable a partir de una venta realizada.
- * Valida rigurosamente la partida doble: Suma Debe === Suma Haber.
  */
 export function createJournalEntry(sale, entryNumber) {
   const { voucherNumber, docType, totals, customer, timestamp, paymentMethod = 'cash', creditTerms } = sale;
   const rows = [];
 
-  // 1. DEBE: Determinación de la cuenta deudora según forma de pago
   if (paymentMethod === 'credit') {
-    // Venta a crédito: Cuentas por cobrar
     rows.push({
       code: CHART_OF_ACCOUNTS.RECEIVABLE.code,
       accountName: CHART_OF_ACCOUNTS.RECEIVABLE.name,
@@ -116,7 +109,6 @@ export function createJournalEntry(sale, entryNumber) {
       credit: 0.00
     });
   } else if (paymentMethod === 'card') {
-    // Venta con tarjeta débito/crédito
     rows.push({
       code: CHART_OF_ACCOUNTS.BANK_CARDS.code,
       accountName: CHART_OF_ACCOUNTS.BANK_CARDS.name,
@@ -126,7 +118,6 @@ export function createJournalEntry(sale, entryNumber) {
       credit: 0.00
     });
   } else {
-    // Venta en efectivo (Caja General)
     rows.push({
       code: CHART_OF_ACCOUNTS.CASH.code,
       accountName: CHART_OF_ACCOUNTS.CASH.name,
@@ -137,7 +128,6 @@ export function createJournalEntry(sale, entryNumber) {
     });
   }
 
-  // 2. DEBE: Si hubo retención del 1% por Gran Contribuyente, se registra como Activo (Anticipo de Impuesto)
   if (totals.retencion1 > 0) {
     rows.push({
       code: CHART_OF_ACCOUNTS.RETENTION_ASSET.code,
@@ -149,7 +139,6 @@ export function createJournalEntry(sale, entryNumber) {
     });
   }
 
-  // 3. HABER: Ingreso neto por venta de mercadería (Base gravada)
   rows.push({
     code: CHART_OF_ACCOUNTS.SALES_REVENUE.code,
     accountName: CHART_OF_ACCOUNTS.SALES_REVENUE.name,
@@ -159,7 +148,6 @@ export function createJournalEntry(sale, entryNumber) {
     credit: totals.baseGravada
   });
 
-  // 4. HABER: Pasivo de Débito Fiscal IVA cobrado al cliente (13%)
   rows.push({
     code: CHART_OF_ACCOUNTS.IVA_DEBIT.code,
     accountName: CHART_OF_ACCOUNTS.IVA_DEBIT.name,
@@ -169,12 +157,10 @@ export function createJournalEntry(sale, entryNumber) {
     credit: totals.ivaDebito
   });
 
-  // Cálculo y validación de sumas iguales
   const totalDebit = roundCurrency(rows.reduce((acc, r) => acc + r.debit, 0));
   const totalCredit = roundCurrency(rows.reduce((acc, r) => acc + r.credit, 0));
   const isBalanced = Math.abs(totalDebit - totalCredit) < 0.009;
 
-  // Elaboración de la glosa contable profesional
   const docTypeName = docType === 'CCF' ? 'Comprobante de Crédito Fiscal' : 'Factura Consumidor Final';
   const customerLabel = docType === 'CCF' ? customer.businessName : (customer.name || 'Consumidor Final');
   let paymentText = 'al contado en efectivo';
@@ -203,7 +189,7 @@ export function createJournalEntry(sale, entryNumber) {
 }
 
 /**
- * Calcula el resumen acumulado del Libro Diario (Balance de Comprobación rápido)
+ * Calcula el resumen acumulado del Libro Diario.
  */
 export function calculateLedgerTotals(journalEntries = []) {
   let accumulatedDebit = 0;
@@ -226,8 +212,7 @@ export function calculateLedgerTotals(journalEntries = []) {
 }
 
 /**
- * Genera el Libro Mayor estructurado en Cuentas "T" a partir de todos los asientos del Libro Diario.
- * Permite a estudiantes y docentes visualizar la mayorización con sus saldos deudores o acreedores.
+ * Genera el Libro Mayor estructurado en Cuentas "T".
  */
 export function generateTAccounts(journalEntries = []) {
   const accountMap = {};
@@ -277,7 +262,6 @@ export function generateTAccounts(journalEntries = []) {
     });
   });
 
-  // Determinar saldos finales de cada Cuenta T
   const tAccounts = Object.values(accountMap).map(acc => {
     const difference = roundCurrency(acc.totalDebit - acc.totalCredit);
 
@@ -303,7 +287,7 @@ export function generateTAccounts(journalEntries = []) {
 }
 
 /**
- * Balance de comprobación: sumas de debe/haber y saldos por cuenta.
+ * Balance de comprobación.
  */
 export function generateTrialBalance(journalEntries = []) {
   const accounts = generateTAccounts(journalEntries);
@@ -320,7 +304,7 @@ export function generateTrialBalance(journalEntries = []) {
 }
 
 /**
- * Estado de resultados: ingresos - costos - gastos = utilidad del ejercicio.
+ * Estado de resultados.
  */
 export function generateIncomeStatement(journalEntries = []) {
   const accounts = generateTAccounts(journalEntries);
@@ -346,7 +330,7 @@ export function generateIncomeStatement(journalEntries = []) {
 }
 
 /**
- * Balance general: activo = pasivo + patrimonio (incluye la utilidad del ejercicio).
+ * Balance general.
  */
 export function generateBalanceSheet(journalEntries = []) {
   const accounts = generateTAccounts(journalEntries);
@@ -378,7 +362,7 @@ export function generateBalanceSheet(journalEntries = []) {
 }
 
 /**
- * Genera el Resumen de Liquidación Tributaria de IVA (Simulador de Formulario F-07 de El Salvador)
+ * Resumen de Liquidación Tributaria de IVA (Formulario F-07 El Salvador).
  */
 export function generateF07Summary(sales = []) {
   let ventasConsumidorFinal = 0;

@@ -10,7 +10,7 @@ export const INITIAL_PRODUCTS = [
     name: 'Juego de Sala Modular L-Shape "Milano"',
     description: 'Tapizado de lino resistente, espuma de alta densidad y estructura de pino curado.',
     category: 'Muebles',
-    price: 749.00, // Precio base sin IVA
+    price: 749.00,
     stock: 5,
     icon: 'sofa',
     image: 'img/products/mub-001.jpg',
@@ -151,4 +151,3 @@ export const INITIAL_PRODUCTS = [
 ];
 
 export const CATEGORIES = ['Todos', 'Muebles', 'Línea Blanca', 'Tecnología'];
-

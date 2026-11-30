@@ -1,6 +1,6 @@
 /**
- * Tokens visuales alineados al sitio de Keyvo (Host Grotesk, bosque, menta).
- * Se carga justo después de https://cdn.tailwindcss.com.
+ * Tokens visuales alineados al diseño de Comercial Perla de Oriente.
+ * Se carga inmediatamente después del CDN de Tailwind CSS.
  */
 tailwind.config = {
   theme: {

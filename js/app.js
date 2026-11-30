@@ -3,7 +3,7 @@
  * Comercial Perla de Oriente S.A. de C.V.
  */
 
-import { INITIAL_PRODUCTS, CATEGORIES } from './catalog.js?v=fotos';
+import { INITIAL_PRODUCTS, CATEGORIES } from './catalog.js';
 import {
   TAX_CONFIG,
   calculateInvoiceTotals,
@@ -22,9 +22,8 @@ import {
   generateBalanceSheet,
   generateF07Summary
 } from './accounting.js';
-import { api } from './api.js?v=fotos';
+import { api } from './api.js';
 
-// Claves de almacenamiento local
 const STORAGE_KEYS = {
   PRODUCTS: 'perla_oriente_products_v1',
   SALES: 'perla_oriente_sales_v1',
@@ -36,7 +35,18 @@ const STORAGE_KEYS = {
   EXPENSES: 'perla_oriente_expenses_v1'
 };
 
-// Estado Global de la SPA
+function escapeHtml(str = '') {
+  return String(str)
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+const sameId = (a, b) => String(a) === String(b);
+const todayISO = () => new Date().toLocaleDateString('en-CA');
+
 class AppState {
   constructor() {
     this.activeTab = 'pos';
@@ -44,9 +54,10 @@ class AppState {
     this.activeFiscal = 'purchases';
     this.selectedCategory = 'Todos';
     this.searchQuery = '';
-    this.docType = 'FAC'; // 'FAC' o 'CCF'
+    this.docType = 'FAC';
     this.applyRetention = false;
-    this.paymentMethod = 'cash'; // 'cash' | 'card' | 'credit'
+    this.paymentMethod = 'cash';
+    this.cashReceived = 0;
 
     this.customer = {
       name: '',
@@ -64,14 +75,13 @@ class AppState {
     this.journalEntries = this.loadJournal();
     this.purchases = this.loadPurchases();
     this.expenses = this.loadExpenses();
+
     const currentYear = new Date().getFullYear();
     const storedYear = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_YEAR));
     if (storedYear !== currentYear) {
       this.seqFac = 1;
       this.seqCcf = 1;
-      localStorage.setItem(STORAGE_KEYS.SEQUENCE_FAC, 1);
-      localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, 1);
-      localStorage.setItem(STORAGE_KEYS.SEQUENCE_YEAR, currentYear);
+      this.saveSequences();
     } else {
       this.seqFac = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_FAC)) || 1;
       this.seqCcf = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_CCF)) || 1;
@@ -91,7 +101,7 @@ class AppState {
     }
     return products.map(product => {
       const seed = INITIAL_PRODUCTS.find(item => item.code === product.code || item.id === product.id);
-      return seed?.image ? { ...product, image: seed.image } : product;
+      return seed?.image && !product.image ? { ...product, image: seed.image } : product;
     });
   }
 
@@ -165,11 +175,18 @@ function setApiStatus(online) {
   if (!el) return;
   const dot = el.querySelector('span');
   const label = el.lastElementChild;
-  if (dot) dot.className = `w-1.5 h-1.5 rounded-full ${online ? 'bg-moss' : 'bg-slate-400'}`;
-  if (label) label.textContent = online ? 'API en línea' : 'API local';
+
+  if (online) {
+    el.className = 'inline-flex items-center gap-1.5 text-moss bg-emerald-50 border border-emerald-200 px-3 py-1.5 rounded-full text-[12px] font-medium hover:bg-emerald-100 transition-colors';
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-moss';
+    if (label) label.textContent = 'API SQL Server';
+  } else {
+    el.className = 'inline-flex items-center gap-1.5 text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1.5 rounded-full text-[12px] font-medium hover:bg-amber-100 transition-colors';
+    if (dot) dot.className = 'w-2 h-2 rounded-full bg-clay';
+    if (label) label.textContent = 'Modo local (Offline)';
+  }
 }
 
-// Trae catálogo, ventas y asientos desde SQL Server. Si falla, sigue con localStorage.
 async function syncFromApi({ silent = false } = {}) {
   if (!api.enabled) {
     setApiStatus(false);
@@ -193,61 +210,144 @@ async function syncFromApi({ silent = false } = {}) {
     api.online = true;
     setApiStatus(true);
     renderAll();
+    if (!silent) showToast('Sincronizado con SQL Server.', 'success');
     return true;
-  } catch (error) {
+  } catch {
     api.online = false;
     setApiStatus(false);
-    if (!silent) showToast('API no disponible; se usa el modo local.', 'warning');
+    if (!silent) showToast('API no disponible; operando en modo local.', 'warning');
     return false;
   }
 }
 
-// --- INICIALIZACIÓN Y EVENT LISTENERS ---
+// --- INICIALIZACIÓN ---
 document.addEventListener('DOMContentLoaded', async () => {
   initLiveClock();
   initNavigation();
+  initDelegatedActions();
+  initKeyboardShortcuts();
   initReportTabs();
   initFiscalTabs();
   initManualEntryForms();
   initReportGenerator();
   initRestockModal();
+  initNewProductModal();
   initSearchAndFilters();
   initCustomerForm();
   initModalEvents();
 
+  const apiBtn = document.getElementById('api-status');
+  if (apiBtn) {
+    apiBtn.addEventListener('click', () => syncFromApi({ silent: false }));
+  }
+
   const connected = await syncFromApi({ silent: true });
   renderAll();
   if (!connected && api.enabled) {
-    showToast('API no disponible: el POS sigue en modo demostración local.', 'warning');
+    showToast('Sin conexión al servidor: POS en modo demostración local.', 'warning');
   }
 });
 
 function initLiveClock() {
   const clockEl = document.getElementById('live-clock');
-  function update() {
+  const update = () => {
     if (clockEl) {
-      const now = new Date();
-      clockEl.textContent = now.toLocaleTimeString('es-SV', {
+      clockEl.textContent = new Date().toLocaleTimeString('es-SV', {
         hour: '2-digit',
         minute: '2-digit',
         second: '2-digit',
         hour12: true
       });
     }
-  }
+  };
   update();
   setInterval(update, 1000);
 }
 
+function initKeyboardShortcuts() {
+  document.addEventListener('keydown', e => {
+    if (e.key === 'F2') {
+      e.preventDefault();
+      if (state.activeTab !== 'pos') switchTab('pos');
+      document.getElementById('pos-search-input')?.focus();
+    } else if (e.key === 'Escape') {
+      closeVoucherModal();
+      document.getElementById('new-product-modal')?.classList.add('hidden');
+      const restockModal = document.getElementById('restock-modal');
+      if (restockModal && !restockModal.classList.contains('hidden')) {
+        restockModal.classList.add('hidden');
+        state.pendingRestockId = null;
+      }
+    }
+  });
+}
+
+function initDelegatedActions() {
+  document.addEventListener('click', e => {
+    const target = e.target.closest('[data-action]');
+    if (!target) return;
+
+    const action = target.getAttribute('data-action');
+    const id = target.getAttribute('data-id');
+
+    switch (action) {
+      case 'add-to-cart':
+        addToCart(id);
+        break;
+      case 'cart-inc':
+        updateCartQty(id, 1);
+        break;
+      case 'cart-dec':
+        updateCartQty(id, -1);
+        break;
+      case 'cart-remove':
+        removeFromCart(id);
+        break;
+      case 'view-voucher':
+        viewSaleVoucher(id);
+        break;
+      case 'open-restock':
+        openRestockModal(id);
+        break;
+      case 'delete-purchase':
+        deletePurchase(id);
+        break;
+      case 'delete-expense':
+        deleteExpense(id);
+        break;
+    }
+  });
+}
+
 function initNavigation() {
-  const navButtons = document.querySelectorAll('[data-nav-tab]');
-  navButtons.forEach(btn => {
+  document.querySelectorAll('[data-nav-tab]').forEach(btn => {
     btn.addEventListener('click', () => {
-      const targetTab = btn.getAttribute('data-nav-tab');
-      switchTab(targetTab);
+      switchTab(btn.getAttribute('data-nav-tab'));
     });
   });
+}
 
+export function switchTab(tabName) {
+  state.activeTab = tabName;
+
+  document.querySelectorAll('[data-nav-tab]').forEach(btn => {
+    const isCurrent = btn.getAttribute('data-nav-tab') === tabName;
+    btn.className = isCurrent
+      ? 'app-nav-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-left bg-ink text-white'
+      : 'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left';
+  });
+
+  ['pos', 'accounting', 'reports', 'fiscal', 'sales', 'inventory'].forEach(sec => {
+    const el = document.getElementById(`view-${sec}`);
+    if (el) el.classList.toggle('hidden', sec !== tabName);
+  });
+
+  if (tabName === 'pos') renderPosCatalog();
+  if (tabName === 'accounting') renderAccountingView();
+  if (tabName === 'reports') renderReportsView();
+  if (tabName === 'fiscal') renderFiscalView();
+  if (tabName === 'sales') renderSalesView();
+  if (tabName === 'inventory') renderInventoryView();
 }
 
 function initReportTabs() {
@@ -255,17 +355,14 @@ function initReportTabs() {
   tabButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       state.activeReport = btn.getAttribute('data-report-tab');
-
       tabButtons.forEach(other => {
         const isCurrent = other === btn;
         other.className = isCurrent
           ? 'px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy'
           : 'px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line';
       });
-
       document.querySelectorAll('[data-report-panel]').forEach(panel => {
-        const isCurrent = panel.getAttribute('data-report-panel') === state.activeReport;
-        panel.classList.toggle('hidden', !isCurrent);
+        panel.classList.toggle('hidden', panel.getAttribute('data-report-panel') !== state.activeReport);
       });
     });
   });
@@ -276,17 +373,14 @@ function initFiscalTabs() {
   tabButtons.forEach(btn => {
     btn.addEventListener('click', () => {
       state.activeFiscal = btn.getAttribute('data-fiscal-tab');
-
       tabButtons.forEach(other => {
         const isCurrent = other === btn;
         other.className = isCurrent
           ? 'px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy'
           : 'px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line';
       });
-
       document.querySelectorAll('[data-fiscal-panel]').forEach(panel => {
-        const isCurrent = panel.getAttribute('data-fiscal-panel') === state.activeFiscal;
-        panel.classList.toggle('hidden', !isCurrent);
+        panel.classList.toggle('hidden', panel.getAttribute('data-fiscal-panel') !== state.activeFiscal);
       });
     });
   });
@@ -313,6 +407,11 @@ function setupAmountAutoCalc(baseId, ivaId, totalId) {
 }
 
 function initManualEntryForms() {
+  const pDate = document.getElementById('purchase-date');
+  const eDate = document.getElementById('expense-date');
+  if (pDate && !pDate.value) pDate.value = todayISO();
+  if (eDate && !eDate.value) eDate.value = todayISO();
+
   setupAmountAutoCalc('purchase-base', 'purchase-iva', 'purchase-total');
   setupAmountAutoCalc('expense-base', 'expense-iva', 'expense-total');
 
@@ -324,18 +423,12 @@ function initManualEntryForms() {
       const base = Number(get('purchase-base')?.value) || 0;
       const iva = Number(get('purchase-iva')?.value) || 0;
 
-      if (!supplier) {
-        showToast('Ingresa el nombre del proveedor.', 'warning');
-        return;
-      }
-      if (base <= 0) {
-        showToast('La base gravada debe ser mayor a 0.', 'warning');
-        return;
-      }
+      if (!supplier) return showToast('Ingresa el nombre del proveedor.', 'warning');
+      if (base <= 0) return showToast('La base gravada debe ser mayor a 0.', 'warning');
 
       state.purchases.unshift({
         id: `compra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        date: get('purchase-date')?.value || new Date().toISOString().slice(0, 10),
+        date: get('purchase-date')?.value || todayISO(),
         supplier,
         docType: get('purchase-doctype')?.value || 'FAC',
         docNumber: get('purchase-docnumber')?.value.trim() || '—',
@@ -345,12 +438,14 @@ function initManualEntryForms() {
         total: roundCurrency(base + iva)
       });
       state.savePurchases();
+
       get('purchase-supplier').value = '';
       get('purchase-docnumber').value = '';
       get('purchase-registration').value = '';
       get('purchase-base').value = '';
       get('purchase-iva').value = '';
       get('purchase-total').value = '';
+
       renderFiscalView();
       renderReportsView();
       showToast('Compra registrada en el libro de compras.', 'success');
@@ -365,18 +460,12 @@ function initManualEntryForms() {
       const base = Number(get('expense-base')?.value) || 0;
       const iva = Number(get('expense-iva')?.value) || 0;
 
-      if (!description) {
-        showToast('Describe el gasto.', 'warning');
-        return;
-      }
-      if (base <= 0) {
-        showToast('La base gravada debe ser mayor a 0.', 'warning');
-        return;
-      }
+      if (!description) return showToast('Describe el gasto.', 'warning');
+      if (base <= 0) return showToast('La base gravada debe ser mayor a 0.', 'warning');
 
       state.expenses.unshift({
         id: `gasto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        date: get('expense-date')?.value || new Date().toISOString().slice(0, 10),
+        date: get('expense-date')?.value || todayISO(),
         category: get('expense-category')?.value || 'Administración',
         description,
         provider: get('expense-provider')?.value.trim() || '',
@@ -385,11 +474,13 @@ function initManualEntryForms() {
         total: roundCurrency(base + iva)
       });
       state.saveExpenses();
+
       get('expense-description').value = '';
       get('expense-provider').value = '';
       get('expense-base').value = '';
       get('expense-iva').value = '';
       get('expense-total').value = '';
+
       renderFiscalView();
       renderReportsView();
       showToast('Gasto registrado en la planilla.', 'success');
@@ -400,11 +491,7 @@ function initManualEntryForms() {
 function initReportGenerator() {
   const btn = document.getElementById('btn-generate-report');
   if (!btn) return;
-
   btn.addEventListener('click', () => {
-    const activePanel = document.querySelector(`[data-report-panel="${state.activeReport}"]`);
-    if (!activePanel) return;
-
     document.body.classList.add('printing-report');
     const cleanup = () => {
       document.body.classList.remove('printing-report');
@@ -433,16 +520,12 @@ function initRestockModal() {
   });
 
   confirmBtn.addEventListener('click', () => {
-    const product = state.products.find(item => String(item.id) === String(state.pendingRestockId));
+    const product = state.products.find(item => sameId(item.id, state.pendingRestockId));
     const quantity = Number(input.value);
 
-    if (!product) {
-      close();
-      return;
-    }
+    if (!product) return close();
     if (!Number.isInteger(quantity) || quantity <= 0) {
-      showToast('Ingresa una cantidad entera mayor a 0.', 'warning');
-      return;
+      return showToast('Ingresa una cantidad entera mayor a 0.', 'warning');
     }
 
     product.stock += quantity;
@@ -450,43 +533,95 @@ function initRestockModal() {
     close();
     renderInventoryView();
     renderPosCatalog();
-    showToast(`Se agregaron ${quantity} unidades a "${product.name}". Stock actual: ${product.stock}.`, 'success');
+    showToast(`Se agregaron ${quantity} unidades a "${product.name}".`, 'success');
   });
 }
 
-export function switchTab(tabName) {
-  state.activeTab = tabName;
+function initNewProductModal() {
+  const modal = document.getElementById('new-product-modal');
+  const openBtn = document.getElementById('btn-open-new-product');
+  const cancelBtn = document.getElementById('btn-new-product-cancel');
+  const form = document.getElementById('new-product-form');
+  if (!modal || !openBtn || !cancelBtn || !form) return;
 
-  // Actualizar botones del sidebar
-  document.querySelectorAll('[data-nav-tab]').forEach(btn => {
-    const isCurrent = btn.getAttribute('data-nav-tab') === tabName;
-    if (isCurrent) {
-      btn.className = 'app-nav-active w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-left bg-ink text-white';
-    } else {
-      btn.className = 'w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left';
-    }
+  const close = () => {
+    modal.classList.add('hidden');
+    form.reset();
+  };
+
+  openBtn.addEventListener('click', () => {
+    modal.classList.remove('hidden');
+    document.getElementById('prod-code')?.focus();
   });
 
-  // Mostrar la sección correspondiente
-  const sections = ['pos', 'accounting', 'reports', 'fiscal', 'sales', 'inventory'];
-  sections.forEach(sec => {
-    const el = document.getElementById(`view-${sec}`);
-    if (el) {
-      if (sec === tabName) {
-        el.classList.remove('hidden');
-      } else {
-        el.classList.add('hidden');
+  cancelBtn.addEventListener('click', close);
+  modal.addEventListener('click', e => {
+    if (e.target === modal) close();
+  });
+
+  form.addEventListener('submit', async e => {
+    e.preventDefault();
+
+    const code = document.getElementById('prod-code').value.trim().toUpperCase();
+    const category = document.getElementById('prod-category').value;
+    const name = document.getElementById('prod-name').value.trim();
+    const description = document.getElementById('prod-description').value.trim() || 'Artículo comercial';
+    const price = roundCurrency(Number(document.getElementById('prod-price').value) || 0);
+    const stock = parseInt(document.getElementById('prod-stock').value, 10) || 0;
+    const warranty = document.getElementById('prod-warranty').value.trim() || '1 año de garantía';
+    const image = document.getElementById('prod-image').value.trim();
+
+    if (!code || !name || price <= 0) {
+      return showToast('Completa código, nombre y un precio mayor a 0.', 'warning');
+    }
+
+    if (state.products.some(p => p.code.toUpperCase() === code)) {
+      return showToast(`Ya existe un producto con el código "${code}".`, 'error');
+    }
+
+    const iconByCat = {
+      'Muebles': 'sofa',
+      'Línea Blanca': 'fridge',
+      'Tecnología': 'tv'
+    };
+
+    let newProduct = {
+      id: `prod-${Date.now()}`,
+      code,
+      name,
+      description,
+      category,
+      price,
+      stock,
+      icon: iconByCat[category] || 'box',
+      image,
+      warranty
+    };
+
+    if (api.enabled && api.online && typeof api.createProduct === 'function') {
+      try {
+        newProduct = await api.createProduct({
+          codigo: code,
+          nombre: name,
+          descripcion: description,
+          categoria: category,
+          precioBase: price,
+          stock,
+          garantia: warranty,
+          imagenUrl: image
+        });
+      } catch {
+        showToast('Guardado en este navegador (API sin ruta POST /productos).', 'warning');
       }
     }
-  });
 
-  // Renderizar la vista activada
-  if (tabName === 'pos') renderPosCatalog();
-  if (tabName === 'accounting') renderAccountingView();
-  if (tabName === 'reports') renderReportsView();
-  if (tabName === 'fiscal') renderFiscalView();
-  if (tabName === 'sales') renderSalesView();
-  if (tabName === 'inventory') renderInventoryView();
+    state.products.unshift(newProduct);
+    state.saveProducts();
+    close();
+    renderInventoryView();
+    renderPosCatalog();
+    showToast(`Producto "${name}" agregado al catálogo.`, 'success');
+  });
 }
 
 function initSearchAndFilters() {
@@ -502,14 +637,15 @@ function initSearchAndFilters() {
   if (categoryContainer) {
     categoryContainer.innerHTML = CATEGORIES.map(cat => `
       <button
-        class="category-pill px-3 py-1.5 rounded-full text-xs font-medium ${
+        type="button"
+        class="category-pill px-3 py-1.5 rounded-full text-xs font-medium shrink-0 ${
           state.selectedCategory === cat
             ? 'bg-ink text-white border border-ink'
             : 'bg-white text-slate-600 border border-line hover:text-ink'
         }"
-        data-category="${cat}"
+        data-category="${escapeHtml(cat)}"
       >
-        ${cat}
+        ${escapeHtml(cat)}
       </button>
     `).join('');
 
@@ -520,11 +656,9 @@ function initSearchAndFilters() {
 
       document.querySelectorAll('.category-pill').forEach(b => {
         const isCurrent = b.getAttribute('data-category') === state.selectedCategory;
-        if (isCurrent) {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-ink text-white border border-ink';
-        } else {
-          b.className = 'category-pill px-3 py-1.5 rounded-full text-xs font-medium bg-white text-slate-600 border border-line hover:text-ink';
-        }
+        b.className = isCurrent
+          ? 'category-pill px-3 py-1.5 rounded-full text-xs font-medium shrink-0 bg-ink text-white border border-ink'
+          : 'category-pill px-3 py-1.5 rounded-full text-xs font-medium shrink-0 bg-white text-slate-600 border border-line hover:text-ink';
       });
 
       renderPosCatalog();
@@ -532,52 +666,50 @@ function initSearchAndFilters() {
   }
 }
 
-function initCustomerForm() {
+function updateDocTypeUI() {
   const docTypeFac = document.getElementById('doctype-fac');
   const docTypeCcf = document.getElementById('doctype-ccf');
   const ccfFields = document.getElementById('ccf-fields');
   const facFields = document.getElementById('fac-fields');
   const retentionSwitch = document.getElementById('retention-switch');
+  const retentionRow = document.getElementById('retention-row');
 
-  function updateDocTypeUI() {
-    const retentionRow = document.getElementById('retention-row');
-    const retentionAllowed = state.docType === 'CCF';
-    if (retentionRow) retentionRow.classList.toggle('hidden', !retentionAllowed);
-    if (retentionSwitch) {
-      retentionSwitch.disabled = !retentionAllowed;
-      if (!retentionAllowed && state.applyRetention) {
-        state.applyRetention = false;
-        retentionSwitch.checked = false;
-      }
+  const retentionAllowed = state.docType === 'CCF';
+  if (retentionRow) retentionRow.classList.toggle('hidden', !retentionAllowed);
+  if (retentionSwitch) {
+    retentionSwitch.disabled = !retentionAllowed;
+    if (!retentionAllowed && state.applyRetention) {
+      state.applyRetention = false;
+      retentionSwitch.checked = false;
     }
-
-    if (state.docType === 'CCF') {
-      docTypeCcf.className = 'py-1.5 px-2 rounded-lg text-center bg-white text-ink shadow-sm border border-line';
-      docTypeFac.className = 'py-1.5 px-2 rounded-lg text-center text-ink/60 hover:text-ink';
-
-      ccfFields.classList.remove('hidden');
-      facFields.classList.add('hidden');
-    } else {
-      docTypeFac.className = 'py-1.5 px-2 rounded-lg text-center bg-white text-ink shadow-sm border border-line';
-      docTypeCcf.className = 'py-1.5 px-2 rounded-lg text-center text-ink/60 hover:text-ink';
-
-      facFields.classList.remove('hidden');
-      ccfFields.classList.add('hidden');
-    }
-    renderCartTotals();
   }
 
-  if (docTypeFac && docTypeCcf) {
-    docTypeFac.addEventListener('click', () => {
-      state.docType = 'FAC';
-      updateDocTypeUI();
-    });
-    docTypeCcf.addEventListener('click', () => {
-      state.docType = 'CCF';
-      updateDocTypeUI();
-    });
+  if (state.docType === 'CCF') {
+    if (docTypeCcf) docTypeCcf.className = 'py-1.5 px-1.5 rounded-md text-center bg-white text-ink border border-line';
+    if (docTypeFac) docTypeFac.className = 'py-1.5 px-1.5 rounded-md text-center text-ink/55 hover:text-ink';
+    ccfFields?.classList.remove('hidden');
+    facFields?.classList.add('hidden');
+  } else {
+    if (docTypeFac) docTypeFac.className = 'py-1.5 px-1.5 rounded-md text-center bg-white text-ink border border-line';
+    if (docTypeCcf) docTypeCcf.className = 'py-1.5 px-1.5 rounded-md text-center text-ink/55 hover:text-ink';
+    facFields?.classList.remove('hidden');
+    ccfFields?.classList.add('hidden');
   }
+  renderCartTotals();
+}
 
+function initCustomerForm() {
+  document.getElementById('doctype-fac')?.addEventListener('click', () => {
+    state.docType = 'FAC';
+    updateDocTypeUI();
+  });
+
+  document.getElementById('doctype-ccf')?.addEventListener('click', () => {
+    state.docType = 'CCF';
+    updateDocTypeUI();
+  });
+
+  const retentionSwitch = document.getElementById('retention-switch');
   if (retentionSwitch) {
     retentionSwitch.addEventListener('change', e => {
       state.applyRetention = e.target.checked;
@@ -586,14 +718,26 @@ function initCustomerForm() {
   }
 
   const paymentSelect = document.getElementById('payment-method');
+  const cashRow = document.getElementById('cash-tendered-row');
   if (paymentSelect) {
     state.paymentMethod = paymentSelect.value;
     paymentSelect.addEventListener('change', e => {
       state.paymentMethod = e.target.value;
+      if (cashRow) {
+        cashRow.classList.toggle('hidden', state.paymentMethod !== 'cash');
+      }
+      renderCartTotals();
     });
   }
 
-  // Bind inputs to customer state
+  const cashReceivedInput = document.getElementById('cash-received');
+  if (cashReceivedInput) {
+    cashReceivedInput.addEventListener('input', e => {
+      state.cashReceived = Number(e.target.value) || 0;
+      renderCartTotals();
+    });
+  }
+
   const bindInput = (id, prop) => {
     const el = document.getElementById(id);
     if (el) {
@@ -605,7 +749,6 @@ function initCustomerForm() {
 
   bindInput('cust-fac-name', 'name');
 
-  // Control estricto de DUI: solo números y límite estricto de 8 a 9 dígitos
   const facDocInput = document.getElementById('cust-fac-doc');
   if (facDocInput) {
     const sanitizeDui = () => {
@@ -625,51 +768,30 @@ function initCustomerForm() {
 
   updateDocTypeUI();
 
-  // Botón Limpiar Carrito
-  const clearCartBtn = document.getElementById('btn-clear-cart');
-  if (clearCartBtn) {
-    clearCartBtn.addEventListener('click', () => {
-      if (state.cart.length === 0) return;
-      if (confirm('¿Deseas vaciar el carrito actual?')) {
-        state.cart = [];
-        renderCart();
-        showToast('Carrito vaciado', 'info');
-      }
-    });
-  }
+  document.getElementById('btn-clear-cart')?.addEventListener('click', () => {
+    if (state.cart.length === 0) return;
+    if (confirm('¿Deseas vaciar el carrito actual?')) {
+      state.cart = [];
+      state.cashReceived = 0;
+      const cashEl = document.getElementById('cash-received');
+      if (cashEl) cashEl.value = '';
+      renderCart();
+      renderPosCatalog();
+      showToast('Carrito vaciado', 'info');
+    }
+  });
 
-  // Botón Confirmar Venta
-  const checkoutBtn = document.getElementById('btn-checkout');
-  if (checkoutBtn) {
-    checkoutBtn.addEventListener('click', () => processCheckout());
-  }
+  document.getElementById('btn-checkout')?.addEventListener('click', () => processCheckout());
 }
 
 function initModalEvents() {
-  const closeBtn = document.getElementById('btn-close-modal');
-  const printBtn = document.getElementById('btn-print-voucher');
-  const modal = document.getElementById('voucher-modal');
-
-  if (closeBtn) {
-    closeBtn.addEventListener('click', closeVoucherModal);
-  }
-
-  if (printBtn) {
-    printBtn.addEventListener('click', () => {
-      window.print();
-    });
-  }
-
-  if (modal) {
-    modal.addEventListener('click', e => {
-      if (e.target === modal) {
-        closeVoucherModal();
-      }
-    });
-  }
+  document.getElementById('btn-close-modal')?.addEventListener('click', closeVoucherModal);
+  document.getElementById('btn-print-voucher')?.addEventListener('click', () => window.print());
+  document.getElementById('voucher-modal')?.addEventListener('click', e => {
+    if (e.target.id === 'voucher-modal') closeVoucherModal();
+  });
 }
 
-// --- RENDERIZADO GENERAL ---
 function renderAll() {
   renderPosCatalog();
   renderCart();
@@ -696,9 +818,6 @@ function renderPosCatalog() {
   if (filtered.length === 0) {
     container.innerHTML = `
       <div class="col-span-full py-12 text-center text-ink/50">
-        <svg class="w-12 h-12 mx-auto mb-3 text-ink/20" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-        </svg>
         <p class="font-medium text-ink/70">No encontramos ese producto</p>
         <p class="text-xs text-ink/50 mt-1">Prueba con otro nombre o categoría.</p>
       </div>
@@ -707,42 +826,42 @@ function renderPosCatalog() {
   }
 
   container.innerHTML = filtered.map(p => {
-    const inCart = state.cart.find(item => item.id === p.id);
+    const inCart = state.cart.find(item => sameId(item.id, p.id));
     const availableStock = p.stock - (inCart ? inCart.quantity : 0);
     const isOutOfStock = availableStock <= 0;
     const priceWithIva = p.price * (1 + TAX_CONFIG.IVA_RATE);
-
-    // Icono SVG según categoría/tipo de artículo
-    const iconSvg = getProductIcon(p.icon);
     const photo = p.image || INITIAL_PRODUCTS.find(item => item.code === p.code)?.image || '';
 
     return `
       <article class="app-card bg-white rounded-2xl border border-line overflow-hidden flex flex-col ${
-        isOutOfStock ? 'opacity-60 pointer-events-none' : ''
+        isOutOfStock ? 'opacity-60' : ''
       }">
         <div class="relative h-36 m-2.5 rounded-xl bg-brand-pearl overflow-hidden">
+          <div class="absolute inset-0 flex items-center justify-center text-ink">${getProductIcon(p.icon)}</div>
           ${photo
-            ? `<img src="${photo}" alt="" class="absolute inset-0 h-full w-full object-cover">`
-            : `<div class="absolute inset-0 flex items-center justify-center text-ink">${iconSvg}</div>`}
-          <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 bg-white text-ink">
+            ? `<img src="${escapeHtml(photo)}" alt="${escapeHtml(p.name)}" class="absolute inset-0 h-full w-full object-cover" onerror="this.remove()">`
+            : ''}
+          <span class="absolute top-2 right-2 text-[10px] font-semibold px-2 py-0.5 rounded-md bg-white/95 border border-line text-ink">
             ${isOutOfStock ? 'Agotado' : `${availableStock} disp.`}
           </span>
         </div>
 
         <div class="px-3.5 pb-3.5 flex-1 flex flex-col">
-          <p class="font-mono text-[10px] tracking-[0.08em] uppercase text-slate-500">${p.code}</p>
-          <h3 class="text-[15px] font-semibold text-ink line-clamp-2 leading-snug tracking-tight mt-1" title="${p.name}">${p.name}</h3>
-          <p class="text-[12px] text-slate-600 mt-1 line-clamp-2">${p.description}</p>
+          <p class="font-mono text-[10px] tracking-[0.08em] uppercase text-slate-500">${escapeHtml(p.code)}</p>
+          <h3 class="text-[15px] font-semibold text-ink line-clamp-2 leading-snug tracking-tight mt-1" title="${escapeHtml(p.name)}">${escapeHtml(p.name)}</h3>
+          <p class="text-[12px] text-slate-600 mt-1 line-clamp-2">${escapeHtml(p.description)}</p>
           <div class="mt-auto pt-3 flex items-end justify-between gap-2">
             <div>
               <p class="text-[11px] text-slate-500">Con IVA</p>
               <p class="text-[20px] font-semibold tracking-tight text-ink app-num leading-none">${formatCurrency(priceWithIva)}</p>
             </div>
             <button
-              class="shrink-0 py-1.5 px-3 rounded-full text-[12px] font-medium border border-line bg-white hover:bg-paper ${
+              type="button"
+              data-action="add-to-cart"
+              data-id="${escapeHtml(p.id)}"
+              class="shrink-0 py-1.5 px-3 rounded-full text-[12px] font-medium border border-line bg-white hover:bg-paper transition-colors ${
                 isOutOfStock ? 'text-ink/30 cursor-not-allowed' : 'text-ink'
               }"
-              onclick="window.addToCart('${p.id}')"
               ${isOutOfStock ? 'disabled' : ''}
             >
               ${isOutOfStock ? 'Sin stock' : 'Agregar'}
@@ -754,17 +873,14 @@ function renderPosCatalog() {
   }).join('');
 }
 
-// --- CARRITO DE COMPRAS ---
-const sameId = (a, b) => String(a) === String(b);
-
-window.addToCart = function(productId) {
+function addToCart(productId) {
   const product = state.products.find(p => sameId(p.id, productId));
   if (!product) return;
 
   const existing = state.cart.find(item => sameId(item.id, productId));
   if (existing) {
     if (existing.quantity >= product.stock) {
-      showToast(`No puedes agregar más de ${product.stock} unidades de este producto.`, 'warning');
+      showToast(`Stock máximo disponible: ${product.stock} unidades.`, 'warning');
       return;
     }
     existing.quantity++;
@@ -773,42 +889,35 @@ window.addToCart = function(productId) {
       showToast('Producto agotado.', 'error');
       return;
     }
-    state.cart.push({
-      ...product,
-      quantity: 1
-    });
+    state.cart.push({ ...product, quantity: 1 });
   }
 
   renderCart();
   renderPosCatalog();
-  showToast(`"${product.name}" agregado al ticket.`, 'info');
-};
+}
 
-window.updateCartQty = function(productId, delta) {
+function updateCartQty(productId, delta) {
   const item = state.cart.find(i => sameId(i.id, productId));
-  const product = state.products.find(p => sameId(p.id, productId));
+  const product = state.products.find(i => sameId(i.id, productId));
   if (!item || !product) return;
 
   const newQty = item.quantity + delta;
-  if (newQty <= 0) {
-    window.removeFromCart(productId);
-    return;
-  }
+  if (newQty <= 0) return removeFromCart(productId);
   if (newQty > product.stock) {
-    showToast(`Stock máximo disponible: ${product.stock} unidades`, 'warning');
+    showToast(`Stock máximo disponible: ${product.stock} unidades.`, 'warning');
     return;
   }
 
   item.quantity = newQty;
   renderCart();
   renderPosCatalog();
-};
+}
 
-window.removeFromCart = function(productId) {
+function removeFromCart(productId) {
   state.cart = state.cart.filter(i => !sameId(i.id, productId));
   renderCart();
   renderPosCatalog();
-};
+}
 
 function renderCart() {
   const container = document.getElementById('pos-cart-items');
@@ -820,9 +929,9 @@ function renderCart() {
 
   if (state.cart.length === 0) {
     container.innerHTML = `
-      <div class="py-8 text-center px-4">
-        <p class="text-[15px] font-semibold tracking-tight text-ink">Todavía no hay productos</p>
-        <p class="text-[12px] text-slate-500 mt-1">Agrega algo del catálogo para ver el total.</p>
+      <div class="py-6 text-center px-4 border border-dashed border-line rounded-xl">
+        <p class="text-[13px] font-semibold text-ink">Todavía no hay productos</p>
+        <p class="text-[11px] text-slate-500 mt-0.5">Agrega artículos del catálogo para iniciar.</p>
       </div>
     `;
     renderCartTotals();
@@ -830,45 +939,27 @@ function renderCart() {
   }
 
   container.innerHTML = state.cart.map(item => {
-    const lineTotalNet = item.price * item.quantity;
-    const lineTotalWithIva = lineTotalNet * (1 + TAX_CONFIG.IVA_RATE);
-
+    const lineTotalWithIva = item.price * item.quantity * (1 + TAX_CONFIG.IVA_RATE);
     return `
       <div class="flex items-center justify-between p-2.5 rounded-xl bg-brand-pearlLight border border-line">
         <div class="flex-1 pr-2 min-w-0">
           <div class="flex items-center gap-1.5">
-            <span class="text-[11px] font-mono text-ink/50 font-semibold">${item.code}</span>
-            <span class="text-[11px] text-clay font-medium truncate">${item.category}</span>
+            <span class="text-[10px] font-mono text-ink/50 font-semibold">${escapeHtml(item.code)}</span>
+            <span class="text-[10px] text-clay font-medium truncate">${escapeHtml(item.category)}</span>
           </div>
-          <p class="text-xs font-semibold text-ink truncate" title="${item.name}">${item.name}</p>
+          <p class="text-xs font-semibold text-ink truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
           <div class="text-[11px] text-ink/60 font-mono mt-0.5">
             ${formatCurrency(item.price)} c/u · <span class="font-semibold text-ink">${formatCurrency(lineTotalWithIva)} c/IVA</span>
           </div>
         </div>
 
         <div class="flex items-center gap-1 bg-white border border-line rounded-lg px-1 py-0.5">
-          <button
-            class="w-7 h-7 flex items-center justify-center text-ink/60 hover:text-clay hover:bg-brand-pearl rounded-lg text-sm font-semibold"
-            onclick="window.updateCartQty('${item.id}', -1)"
-            title="Reducir"
-          >
-            −
-          </button>
-          <span class="w-6 text-center text-xs font-bold font-mono text-ink">${item.quantity}</span>
-          <button
-            class="w-7 h-7 flex items-center justify-center text-ink/60 hover:text-moss hover:bg-moss/10 rounded-lg text-sm font-semibold"
-            onclick="window.updateCartQty('${item.id}', 1)"
-            title="Aumentar"
-          >
-            +
-          </button>
+          <button type="button" data-action="cart-dec" data-id="${escapeHtml(item.id)}" class="w-6 h-6 flex items-center justify-center text-ink/60 hover:text-clay hover:bg-brand-pearl rounded text-sm font-semibold">−</button>
+          <span class="w-5 text-center text-xs font-bold font-mono text-ink">${item.quantity}</span>
+          <button type="button" data-action="cart-inc" data-id="${escapeHtml(item.id)}" class="w-6 h-6 flex items-center justify-center text-ink/60 hover:text-moss hover:bg-moss/10 rounded text-sm font-semibold">+</button>
         </div>
 
-        <button
-          class="ml-2 text-ink/40 hover:text-rose-600 p-1.5 rounded-lg hover:bg-rose-50"
-          onclick="window.removeFromCart('${item.id}')"
-          title="Eliminar producto"
-        >
+        <button type="button" data-action="cart-remove" data-id="${escapeHtml(item.id)}" class="ml-1.5 text-ink/40 hover:text-rose-600 p-1 rounded-lg hover:bg-rose-50" title="Eliminar">
           <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16"></path>
           </svg>
@@ -889,6 +980,7 @@ function renderCartTotals() {
   const retRowEl = document.getElementById('calc-retention-row');
   const retAmountEl = document.getElementById('calc-retention');
   const totalEl = document.getElementById('calc-total');
+  const changeEl = document.getElementById('cash-change');
   const checkoutBtn = document.getElementById('btn-checkout');
 
   if (subtotalEl) subtotalEl.textContent = formatCurrency(totals.baseGravada);
@@ -897,46 +989,63 @@ function renderCartTotals() {
   if (retRowEl && retAmountEl) {
     if (retentionActive && totals.baseGravada >= TAX_CONFIG.MIN_RETENTION_BASE) {
       retRowEl.classList.remove('hidden');
+      retRowEl.classList.add('flex');
       retAmountEl.textContent = `- ${formatCurrency(totals.retencion1)}`;
     } else {
       retRowEl.classList.add('hidden');
+      retRowEl.classList.remove('flex');
     }
   }
 
   if (totalEl) totalEl.textContent = formatCurrency(totals.totalPagar);
+
+  if (changeEl) {
+    const diff = roundCurrency(state.cashReceived - totals.totalPagar);
+    if (state.cashReceived <= 0 || totals.totalPagar <= 0) {
+      changeEl.textContent = '$0.00';
+      changeEl.style.color = '#17EE1A';
+    } else if (diff < 0) {
+      changeEl.textContent = `Falta ${formatCurrency(Math.abs(diff))}`;
+      changeEl.style.color = '#F8C7A4';
+    } else {
+      changeEl.textContent = formatCurrency(diff);
+      changeEl.style.color = '#17EE1A';
+    }
+  }
 
   if (checkoutBtn) {
     checkoutBtn.disabled = state.cart.length === 0;
   }
 }
 
-// --- PROCESAR VENTA / CHECKOUT ---
 async function processCheckout() {
   if (state.cart.length === 0) {
-    showToast('El ticket no contiene artículos para facturar.', 'warning');
-    return;
+    return showToast('El ticket no contiene artículos para facturar.', 'warning');
   }
 
   const validation = validateCustomerData(state.docType, { ...state.customer });
   if (!validation.isValid) {
-    showToast(validation.errors[0], 'error');
-    return;
+    return showToast(validation.errors[0], 'error');
   }
 
   for (const item of state.cart) {
     const prod = state.products.find(p => sameId(p.id, item.id));
     if (!prod || prod.stock < item.quantity) {
-      showToast(`Stock insuficiente para "${item.name}". Disponible: ${prod ? prod.stock : 0}`, 'error');
-      return;
+      return showToast(`Stock insuficiente para "${item.name}". Disponible: ${prod ? prod.stock : 0}`, 'error');
     }
+  }
+
+  const applyRetention = state.docType === 'CCF' && state.applyRetention;
+  const localTotals = calculateInvoiceTotals(state.cart, applyRetention);
+
+  if (state.paymentMethod === 'cash' && state.cashReceived > 0 && state.cashReceived < localTotals.totalPagar) {
+    return showToast('El efectivo recibido es menor al total a pagar.', 'warning');
   }
 
   const checkoutBtn = document.getElementById('btn-checkout');
   if (checkoutBtn) checkoutBtn.disabled = true;
 
   const tipoDte = state.docType === 'CCF' ? '03' : '01';
-  const applyRetention = state.docType === 'CCF' && state.applyRetention;
-  const localTotals = calculateInvoiceTotals(state.cart, applyRetention);
   const customerData = validation.sanitizedCustomer;
 
   let created = null;
@@ -971,14 +1080,13 @@ async function processCheckout() {
 
         try {
           sale = await api.getSale(created.ventaId);
-        } catch (detailError) {
-          console.warn('[API] No se pudo leer el detalle de la venta.', detailError);
+        } catch {
+          // Si falla la lectura del detalle, reconstruimos con los datos locales
         }
-      } catch (apiError) {
-        console.warn('[API] No disponible al facturar; se usa modo local.', apiError);
+      } catch {
         api.online = false;
         setApiStatus(false);
-        showToast('API no disponible: la venta se guardó solo en este equipo.', 'warning');
+        showToast('API no disponible: la venta se guardó localmente.', 'warning');
       }
     }
 
@@ -1029,6 +1137,9 @@ async function processCheckout() {
     }
 
     state.cart = [];
+    state.cashReceived = 0;
+    state.applyRetention = false;
+    state.paymentMethod = 'cash';
     state.customer = {
       name: '',
       docNumber: '',
@@ -1038,10 +1149,15 @@ async function processCheckout() {
       giro: '',
       address: ''
     };
-    const paymentSelect = document.getElementById('payment-method');
-    if (paymentSelect) paymentSelect.value = state.paymentMethod;
 
-    ['cust-fac-name', 'cust-fac-doc', 'cust-ccf-name', 'cust-ccf-nrc', 'cust-ccf-nit', 'cust-ccf-giro', 'cust-ccf-address'].forEach(id => {
+    const paymentSelect = document.getElementById('payment-method');
+    if (paymentSelect) paymentSelect.value = 'cash';
+    document.getElementById('cash-tendered-row')?.classList.remove('hidden');
+
+    const retentionSwitch = document.getElementById('retention-switch');
+    if (retentionSwitch) retentionSwitch.checked = false;
+
+    ['cust-fac-name', 'cust-fac-doc', 'cust-ccf-name', 'cust-ccf-nrc', 'cust-ccf-nit', 'cust-ccf-giro', 'cust-ccf-address', 'cash-received'].forEach(id => {
       const el = document.getElementById(id);
       if (el) el.value = '';
     });
@@ -1052,10 +1168,10 @@ async function processCheckout() {
     }
 
     renderAll();
-    showToast(`Venta confirmada. Comprobante: ${sale.voucherNumber}`, 'success');
+    showToast(`Venta confirmada: ${sale.voucherNumber}`, 'success');
     openVoucherModal(sale);
   } finally {
-    if (checkoutBtn) checkoutBtn.disabled = false;
+    if (checkoutBtn) checkoutBtn.disabled = state.cart.length === 0;
     renderCartTotals();
   }
 }
@@ -1067,7 +1183,6 @@ function renderAccountingView() {
   const summaryDebit = document.getElementById('ledger-total-debit');
   const summaryCredit = document.getElementById('ledger-total-credit');
   const summaryBadge = document.getElementById('ledger-balance-badge');
-
   if (!container) return;
 
   const ledgerSummary = calculateLedgerTotals(state.journalEntries);
@@ -1080,30 +1195,17 @@ function renderAccountingView() {
     if (ledgerSummary.entryCount === 0) {
       summaryBadge.innerHTML = `<span class="px-2.5 py-1 rounded-full text-xs font-medium bg-brand-pearl text-ink/60">Sin movimientos</span>`;
     } else if (ledgerSummary.allBalanced) {
-      summaryBadge.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-moss/10 text-moss border border-moss/20">
-          <span class="w-2 h-2 rounded-full bg-moss"></span> Cuadrado: debe = haber
-        </span>
-      `;
+      summaryBadge.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-moss/10 text-moss border border-moss/20"><span class="w-2 h-2 rounded-full bg-moss"></span> Cuadrado: debe = haber</span>`;
     } else {
-      summaryBadge.innerHTML = `
-        <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">
-          <span class="w-2 h-2 rounded-full bg-rose-500"></span> Descuadre: ${formatCurrency(ledgerSummary.difference)}
-        </span>
-      `;
+      summaryBadge.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200"><span class="w-2 h-2 rounded-full bg-rose-500"></span> Descuadre: ${formatCurrency(ledgerSummary.difference)}</span>`;
     }
   }
 
   if (state.journalEntries.length === 0) {
     container.innerHTML = `
       <div class="py-16 text-center text-ink/50 bg-white rounded-2xl border border-line">
-        <svg class="w-14 h-14 mx-auto mb-3 text-ink/25" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
-        </svg>
         <p class="text-base font-semibold text-ink/70">Acá aparecerán los asientos</p>
-        <p class="text-xs text-ink/50 mt-1 max-w-md mx-auto">
-          Cuando factures desde el POS, cada venta genera su partida doble con el IVA y el efectivo desglosados.
-        </p>
+        <p class="text-xs text-ink/50 mt-1 max-w-md mx-auto">Cuando factures desde el POS, cada venta genera su partida doble con el IVA y el efectivo desglosados.</p>
       </div>
     `;
     return;
@@ -1117,35 +1219,23 @@ function renderAccountingView() {
 
     return `
       <div class="app-panel hover:border-clay/40">
-        <!-- Cabecera de la partida -->
         <div class="app-panel-head flex-wrap justify-between">
           <div class="flex items-center gap-3">
             <span class="px-2.5 py-1 rounded-lg text-xs font-semibold bg-white text-ink border border-line font-mono">
               Partida ${String(entry.entryNumber).padStart(4, '0')}
             </span>
-            <span class="text-xs text-ink/55 font-medium">
-              ${formattedDate}
-            </span>
+            <span class="text-xs text-ink/55 font-medium">${escapeHtml(formattedDate)}</span>
             <span class="text-[11px] font-semibold px-2 py-0.5 rounded-md bg-brand-navy/10 text-brand-navy border border-brand-navy/20">
-              Ref: ${entry.voucherNumber}
+              Ref: ${escapeHtml(entry.voucherNumber)}
             </span>
           </div>
-
           <div>
-            ${
-              entry.isBalanced
-                ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-moss bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">
-                    <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M5 13l4 4L19 7"></path></svg>
-                    Cuadrada
-                  </span>`
-                : `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200">
-                    Descuadrada
-                  </span>`
-            }
+            ${entry.isBalanced
+              ? `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-moss bg-emerald-50 px-2.5 py-0.5 rounded-full border border-emerald-200">✓ Cuadrada</span>`
+              : `<span class="inline-flex items-center gap-1 text-[11px] font-bold text-rose-700 bg-rose-50 px-2.5 py-0.5 rounded-full border border-rose-200">Descuadrada</span>`}
           </div>
         </div>
 
-        <!-- Tabla de Cuentas (Partida Doble) -->
         <div class="overflow-x-auto">
           <table class="w-full text-left text-xs">
             <thead class="app-table-head font-semibold text-[11px]">
@@ -1159,13 +1249,13 @@ function renderAccountingView() {
             <tbody class="divide-y divide-line font-mono">
               ${entry.rows.map(row => `
                 <tr class="hover:bg-brand-pearlLight transition-colors">
-                  <td class="py-2.5 px-4 font-semibold text-ink/70">${row.code}</td>
+                  <td class="py-2.5 px-4 font-semibold text-ink/70">${escapeHtml(row.code)}</td>
                   <td class="py-2.5 px-4 font-sans">
                     <p class="font-semibold text-ink ${row.credit > 0 ? 'pl-4' : ''}">
-                      ${row.credit > 0 ? 'a) ' : ''}${row.accountName}
+                      ${row.credit > 0 ? 'a) ' : ''}${escapeHtml(row.accountName)}
                     </p>
                     <p class="text-[11px] text-ink/50 ${row.credit > 0 ? 'pl-8' : 'pl-3'}">
-                      ${row.subCode} · ${row.subName}
+                      ${escapeHtml(row.subCode)} · ${escapeHtml(row.subName)}
                     </p>
                   </td>
                   <td class="py-2.5 px-4 text-right font-semibold app-num ${row.debit > 0 ? 'text-moss bg-moss/5' : 'text-ink/40'}">
@@ -1177,27 +1267,19 @@ function renderAccountingView() {
                 </tr>
               `).join('')}
             </tbody>
-            <!-- Fila de Sumas Iguales -->
             <tfoot class="bg-brand-pearl font-mono font-bold text-ink border-t border-line">
               <tr>
-                <td colspan="2" class="py-2 px-4 text-right font-sans text-xs text-ink/60">
-                  Sumas iguales
-                </td>
-                <td class="py-2 px-4 text-right text-moss font-bold">
-                  ${formatCurrency(entry.totalDebit)}
-                </td>
-                <td class="py-2 px-4 text-right text-moss font-bold">
-                  ${formatCurrency(entry.totalCredit)}
-                </td>
+                <td colspan="2" class="py-2 px-4 text-right font-sans text-xs text-ink/60">Sumas iguales</td>
+                <td class="py-2 px-4 text-right text-moss font-bold">${formatCurrency(entry.totalDebit)}</td>
+                <td class="py-2 px-4 text-right text-moss font-bold">${formatCurrency(entry.totalCredit)}</td>
               </tr>
             </tfoot>
           </table>
         </div>
 
-        <!-- Glosa -->
         <div class="px-5 py-2.5 bg-brand-pearlLight/60 border-t border-line text-xs text-ink/70 flex items-start gap-2">
           <span class="font-semibold text-ink/80 shrink-0">Concepto:</span>
-          <p class="italic">${entry.glosa}</p>
+          <p class="italic">${escapeHtml(entry.glosa)}</p>
         </div>
       </div>
     `;
@@ -1224,30 +1306,9 @@ function buildManualJournalEntries() {
       paymentMethod: 'cash',
       glosa: `Compra de mercaderías según ${purchase.docType} N° ${purchase.docNumber} de ${purchase.supplier}.`,
       rows: [
-        {
-          code: '1201',
-          accountName: 'Inventarios',
-          subCode: '120101',
-          subName: 'Mercaderías',
-          debit: purchase.baseGravada,
-          credit: 0
-        },
-        {
-          code: '1105',
-          accountName: 'Pagos a Cuenta y Retenciones de Impuesto',
-          subCode: '110501',
-          subName: 'IVA Crédito Fiscal',
-          debit: purchase.ivaCredito,
-          credit: 0
-        },
-        {
-          code: '2011',
-          accountName: 'Proveedores',
-          subCode: '201101',
-          subName: 'Proveedores Nacionales',
-          debit: 0,
-          credit: purchase.total
-        }
+        { code: '1201', accountName: 'Inventarios', subCode: '120101', subName: 'Mercaderías', debit: purchase.baseGravada, credit: 0 },
+        { code: '1105', accountName: 'Pagos a Cuenta y Retenciones de Impuesto', subCode: '110501', subName: 'IVA Crédito Fiscal', debit: purchase.ivaCredito, credit: 0 },
+        { code: '2011', accountName: 'Proveedores', subCode: '201101', subName: 'Proveedores Nacionales', debit: 0, credit: purchase.total }
       ],
       totalDebit: purchase.total,
       totalCredit: purchase.total,
@@ -1265,30 +1326,9 @@ function buildManualJournalEntries() {
       paymentMethod: 'cash',
       glosa: `Gasto de ${expense.category}: ${expense.description}.`,
       rows: [
-        {
-          code: expense.category === 'Ventas' ? '7102' : '7101',
-          accountName: expense.category === 'Ventas' ? 'Gastos de Ventas' : 'Gastos de Administración',
-          subCode: '710101',
-          subName: expense.description,
-          debit: expense.baseGravada,
-          credit: 0
-        },
-        {
-          code: '1105',
-          accountName: 'Pagos a Cuenta y Retenciones de Impuesto',
-          subCode: '110501',
-          subName: 'IVA Crédito Fiscal',
-          debit: expense.ivaCredito,
-          credit: 0
-        },
-        {
-          code: '1101',
-          accountName: 'Efectivo y Equivalentes de Efectivo',
-          subCode: '110101',
-          subName: 'Caja General - Terminal POS 01',
-          debit: 0,
-          credit: expense.total
-        }
+        { code: expense.category === 'Ventas' ? '7102' : '7101', accountName: expense.category === 'Ventas' ? 'Gastos de Ventas' : 'Gastos de Administración', subCode: '710101', subName: expense.description, debit: expense.baseGravada, credit: 0 },
+        { code: '1105', accountName: 'Pagos a Cuenta y Retenciones de Impuesto', subCode: '110501', subName: 'IVA Crédito Fiscal', debit: expense.ivaCredito, credit: 0 },
+        { code: '1101', accountName: 'Efectivo y Equivalentes de Efectivo', subCode: '110101', subName: 'Caja General - Terminal POS 01', debit: 0, credit: expense.total }
       ],
       totalDebit: expense.total,
       totalCredit: expense.total,
@@ -1329,13 +1369,9 @@ function renderReportsView() {
       warn: 'text-rose-700 bg-rose-50 border-rose-200',
       muted: 'text-ink/55 bg-brand-pearl border-line'
     };
-    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${text}</span>`;
+    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${escapeHtml(text)}</span>`;
   };
-  const emptyRow = (cols, message) => `
-    <tr>
-      <td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${message}</td>
-    </tr>
-  `;
+  const emptyRow = (cols, message) => `<tr><td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${escapeHtml(message)}</td></tr>`;
   const isEmpty = journalEntries.length === 0;
 
   setText('report-trialbalance-count', trial.accounts.length);
@@ -1346,31 +1382,20 @@ function renderReportsView() {
   setText('report-trialbalance-tfoot-credit', formatCurrency(trial.totalCredit));
   setText('report-trialbalance-tfoot-deudor', formatCurrency(trial.accounts.reduce((sum, acc) => sum + acc.saldoDeudor, 0)));
   setText('report-trialbalance-tfoot-acreedor', formatCurrency(trial.accounts.reduce((sum, acc) => sum + acc.saldoAcreedor, 0)));
-  setHtml(
-    'report-trialbalance-badge',
-    isEmpty ? pill('Sin movimientos', 'muted') : pill(trial.balanced ? 'Sumas iguales' : 'Descuadrado', trial.balanced ? 'ok' : 'warn')
-  );
+  setHtml('report-trialbalance-badge', isEmpty ? pill('Sin movimientos', 'muted') : pill(trial.balanced ? 'Sumas iguales' : 'Descuadrado', trial.balanced ? 'ok' : 'warn'));
 
   trialBody.innerHTML = trial.accounts.length
     ? trial.accounts.map(acc => `
         <tr class="hover:bg-brand-pearlLight transition-colors">
-          <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${acc.code}</td>
+          <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${escapeHtml(acc.code)}</td>
           <td class="py-2.5 px-3 font-sans">
-            <p class="font-semibold text-ink">${acc.name}</p>
-            <p class="text-[11px] text-ink/50">${acc.subCode} · ${acc.subName}</p>
+            <p class="font-semibold text-ink">${escapeHtml(acc.name)}</p>
+            <p class="text-[11px] text-ink/50">${escapeHtml(acc.subCode)} · ${escapeHtml(acc.subName)}</p>
           </td>
-          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalDebit > 0 ? 'text-moss' : 'text-ink/35'}">
-            ${acc.totalDebit > 0 ? formatCurrency(acc.totalDebit) : '—'}
-          </td>
-          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalCredit > 0 ? 'text-brand-navy' : 'text-ink/35'}">
-            ${acc.totalCredit > 0 ? formatCurrency(acc.totalCredit) : '—'}
-          </td>
-          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoDeudor > 0 ? 'text-ink' : 'text-ink/35'}">
-            ${acc.saldoDeudor > 0 ? formatCurrency(acc.saldoDeudor) : '—'}
-          </td>
-          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoAcreedor > 0 ? 'text-ink' : 'text-ink/35'}">
-            ${acc.saldoAcreedor > 0 ? formatCurrency(acc.saldoAcreedor) : '—'}
-          </td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalDebit > 0 ? 'text-moss' : 'text-ink/35'}">${acc.totalDebit > 0 ? formatCurrency(acc.totalDebit) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.totalCredit > 0 ? 'text-brand-navy' : 'text-ink/35'}">${acc.totalCredit > 0 ? formatCurrency(acc.totalCredit) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoDeudor > 0 ? 'text-ink' : 'text-ink/35'}">${acc.saldoDeudor > 0 ? formatCurrency(acc.saldoDeudor) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num ${acc.saldoAcreedor > 0 ? 'text-ink' : 'text-ink/35'}">${acc.saldoAcreedor > 0 ? formatCurrency(acc.saldoAcreedor) : '—'}</td>
         </tr>
       `).join('')
     : emptyRow(6, 'Cuando factures desde el POS, acá aparecerán las cuentas con sus sumas y saldos.');
@@ -1388,8 +1413,8 @@ function renderReportsView() {
     ? list.map(acc => `
         <tr class="hover:bg-brand-pearlLight transition-colors">
           <td class="py-2.5 px-3 font-sans">
-            <p class="font-semibold text-ink">${acc.name}</p>
-            <p class="font-mono text-[11px] text-ink/50">${acc.code} · ${acc.subCode}</p>
+            <p class="font-semibold text-ink">${escapeHtml(acc.name)}</p>
+            <p class="font-mono text-[11px] text-ink/50">${escapeHtml(acc.code)} · ${escapeHtml(acc.subCode)}</p>
           </td>
           <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-ink">${formatCurrency(acc.saldoNatural)}</td>
         </tr>
@@ -1406,10 +1431,7 @@ function renderReportsView() {
   setText('report-balance-total-right', formatCurrency(balance.totalLiabilitiesAndEquity));
   setText('report-balance-assets-total', formatCurrency(balance.totalAssets));
   setText('report-balance-liabilities-total', formatCurrency(balance.totalLiabilitiesAndEquity));
-  setHtml(
-    'report-balance-badge',
-    isEmpty ? pill('Sin movimientos', 'muted') : pill(balance.balanced ? 'Balance cuadrado' : 'No cuadra', balance.balanced ? 'ok' : 'warn')
-  );
+  setHtml('report-balance-badge', isEmpty ? pill('Sin movimientos', 'muted') : pill(balance.balanced ? 'Balance cuadrado' : 'No cuadra', balance.balanced ? 'ok' : 'warn'));
 
   setHtml('report-balance-assets-tbody', accountRows(balance.assets));
   setHtml('report-balance-liabilities-tbody', accountRows(balance.liabilities));
@@ -1437,7 +1459,7 @@ function renderReportsView() {
   setText('report-f07-count', `${state.sales.length} ${state.sales.length === 1 ? 'venta' : 'ventas'}`);
 }
 
-// --- MÓDULO 2.6: LIBROS FISCALES Y LIQUIDACIÓN ---
+// --- MÓDULO 2.6: LIBROS FISCALES ---
 function renderFiscalView() {
   const purchaseBody = document.getElementById('purchase-tbody');
   if (!purchaseBody) return;
@@ -1457,13 +1479,9 @@ function renderFiscalView() {
       info: 'text-brand-navy bg-blue-50 border-blue-200',
       muted: 'text-ink/55 bg-brand-pearl border-line'
     };
-    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${text}</span>`;
+    return `<span class="px-2.5 py-1 rounded-full text-[11px] font-semibold border ${tones[tone]}">${escapeHtml(text)}</span>`;
   };
-  const emptyRow = (cols, message) => `
-    <tr>
-      <td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${message}</td>
-    </tr>
-  `;
+  const emptyRow = (cols, message) => `<tr><td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${escapeHtml(message)}</td></tr>`;
 
   const sum = (list, key) => roundCurrency(list.reduce((acc, item) => acc + (Number(item[key]) || 0), 0));
   const sumSale = (list, key) => roundCurrency(list.reduce((acc, sale) => acc + (Number(sale.totals?.[key]) || 0), 0));
@@ -1485,18 +1503,18 @@ function renderFiscalView() {
   purchaseBody.innerHTML = state.purchases.length
     ? state.purchases.map(p => `
         <tr class="hover:bg-brand-pearlLight transition-colors">
-          <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(p.date)}</td>
-          <td class="py-2.5 px-3 font-semibold text-ink/70">${p.docType}</td>
-          <td class="py-2.5 px-3 font-mono text-ink/70">${p.docNumber}</td>
+          <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(p.date))}</td>
+          <td class="py-2.5 px-3 font-semibold text-ink/70">${escapeHtml(p.docType)}</td>
+          <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(p.docNumber)}</td>
           <td class="py-2.5 px-3">
-            <p class="font-semibold text-ink">${p.supplier}</p>
-            <p class="text-[11px] text-ink/50">${p.registration || 'Sin NIT/NRC'}</p>
+            <p class="font-semibold text-ink">${escapeHtml(p.supplier)}</p>
+            <p class="text-[11px] text-ink/50">${escapeHtml(p.registration || 'Sin NIT/NRC')}</p>
           </td>
           <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(p.baseGravada)}</td>
           <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(p.ivaCredito)}</td>
           <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(p.total)}</td>
           <td class="py-2.5 px-3 text-center">
-            <button onclick="window.deletePurchase('${p.id}')" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+            <button type="button" data-action="delete-purchase" data-id="${escapeHtml(p.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
           </td>
         </tr>
       `).join('')
@@ -1512,17 +1530,16 @@ function renderFiscalView() {
     salesBody.innerHTML = ccfSales.length
       ? ccfSales.map(sale => {
           const customer = sale.customer || {};
-          const registration = customer.nrc || customer.nit || '—';
           const totals = sale.totals || {};
           return `
             <tr class="hover:bg-brand-pearlLight transition-colors">
-              <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(sale.timestamp)}</td>
-              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${sale.voucherNumber || '—'}</td>
+              <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(sale.timestamp))}</td>
+              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${escapeHtml(sale.voucherNumber || '—')}</td>
               <td class="py-2.5 px-3">
-                <p class="font-semibold text-ink">${customer.businessName || customer.name || 'Consumidor Final'}</p>
-                <p class="text-[11px] text-ink/50">${customer.giro || '—'}</p>
+                <p class="font-semibold text-ink">${escapeHtml(customer.businessName || customer.name || 'Consumidor Final')}</p>
+                <p class="text-[11px] text-ink/50">${escapeHtml(customer.giro || '—')}</p>
               </td>
-              <td class="py-2.5 px-3 font-mono text-ink/70">${registration}</td>
+              <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(customer.nrc || customer.nit || '—')}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(totals.ivaDebito)}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(totals.totalPagar)}</td>
@@ -1545,10 +1562,10 @@ function renderFiscalView() {
           const totals = sale.totals || {};
           return `
             <tr class="hover:bg-brand-pearlLight transition-colors">
-              <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(sale.timestamp)}</td>
-              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${sale.voucherNumber || '—'}</td>
-              <td class="py-2.5 px-3 font-semibold text-ink">${customer.businessName || customer.name || '—'}</td>
-              <td class="py-2.5 px-3 font-mono text-ink/70">${customer.nrc || customer.nit || '—'}</td>
+              <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(sale.timestamp))}</td>
+              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${escapeHtml(sale.voucherNumber || '—')}</td>
+              <td class="py-2.5 px-3 font-semibold text-ink">${escapeHtml(customer.businessName || customer.name || '—')}</td>
+              <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(customer.nrc || customer.nit || '—')}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.ivaDebito)}</td>
               <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-clay">${formatCurrency(totals.retencion1)}</td>
@@ -1569,17 +1586,15 @@ function renderFiscalView() {
     expenseBody.innerHTML = state.expenses.length
       ? state.expenses.map(expense => `
           <tr class="hover:bg-brand-pearlLight transition-colors">
-            <td class="py-2.5 px-3 font-mono text-ink/60">${formatShortDate(expense.date)}</td>
-            <td class="py-2.5 px-3">
-              <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">${expense.category}</span>
-            </td>
-            <td class="py-2.5 px-3 font-semibold text-ink">${expense.description}</td>
-            <td class="py-2.5 px-3 text-ink/60">${expense.provider || '—'}</td>
+            <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(expense.date))}</td>
+            <td class="py-2.5 px-3"><span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">${escapeHtml(expense.category)}</span></td>
+            <td class="py-2.5 px-3 font-semibold text-ink">${escapeHtml(expense.description)}</td>
+            <td class="py-2.5 px-3 text-ink/60">${escapeHtml(expense.provider || '—')}</td>
             <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(expense.baseGravada)}</td>
             <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(expense.ivaCredito)}</td>
             <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(expense.total)}</td>
             <td class="py-2.5 px-3 text-center">
-              <button onclick="window.deleteExpense('${expense.id}')" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+              <button type="button" data-action="delete-expense" data-id="${escapeHtml(expense.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
             </td>
           </tr>
         `).join('')
@@ -1593,10 +1608,7 @@ function renderFiscalView() {
   setText('iva-retenciones', formatCurrency(f07.totalRetenciones1));
   setText('iva-neto-label', ivaNeto >= 0 ? 'IVA a pagar' : 'IVA a favor');
   setText('iva-neto', formatCurrency(Math.abs(ivaNeto)));
-  setHtml('iva-badge', pill(
-    ivaNeto >= 0 ? 'Resultado a pagar' : 'Resultado a favor',
-    ivaNeto >= 0 ? 'warn' : 'info'
-  ));
+  setHtml('iva-badge', pill(ivaNeto >= 0 ? 'Resultado a pagar' : 'Resultado a favor', ivaNeto >= 0 ? 'warn' : 'info'));
 
   setText('iva-detail-debito', formatCurrency(f07.totalDebitoFiscal));
   setText('iva-detail-compras', formatCurrency(purchaseIva));
@@ -1606,21 +1618,21 @@ function renderFiscalView() {
   setText('iva-detail-neto', formatCurrency(ivaNeto));
 }
 
-window.deletePurchase = function(id) {
+function deletePurchase(id) {
   state.purchases = state.purchases.filter(item => item.id !== id);
   state.savePurchases();
   renderFiscalView();
   renderReportsView();
   showToast('Compra eliminada.', 'success');
-};
+}
 
-window.deleteExpense = function(id) {
+function deleteExpense(id) {
   state.expenses = state.expenses.filter(item => item.id !== id);
   state.saveExpenses();
   renderFiscalView();
   renderReportsView();
   showToast('Gasto eliminado.', 'success');
-};
+}
 
 // --- MÓDULO 3: HISTORIAL DE VENTAS ---
 function renderSalesView() {
@@ -1629,7 +1641,6 @@ function renderSalesView() {
   const baseEl = document.getElementById('sales-stat-base');
   const ivaEl = document.getElementById('sales-stat-iva');
   const totalEl = document.getElementById('sales-stat-total');
-
   if (!container) return;
 
   const totalBase = state.sales.reduce((acc, s) => acc + s.totals.baseGravada, 0);
@@ -1644,7 +1655,7 @@ function renderSalesView() {
   if (state.sales.length === 0) {
     container.innerHTML = `
       <tr>
-        <td colspan="8" class="py-12 text-center text-ink/50">
+        <td colspan="9" class="py-12 text-center text-ink/50">
           Todavía no hay ventas en esta sesión.
         </td>
       </tr>
@@ -1653,16 +1664,13 @@ function renderSalesView() {
   }
 
   container.innerHTML = state.sales.map(s => {
-    const dateStr = new Date(s.timestamp).toLocaleString('es-SV', {
-      dateStyle: 'short',
-      timeStyle: 'short'
-    });
+    const dateStr = new Date(s.timestamp).toLocaleString('es-SV', { dateStyle: 'short', timeStyle: 'short' });
     const clientName = s.docType === 'CCF' ? s.customer.businessName : (s.customer.name || 'Consumidor Final');
 
     return `
       <tr class="hover:bg-brand-pearlLight transition-colors">
-        <td class="py-3 px-4 font-mono font-bold text-brand-navy">${s.voucherNumber}</td>
-        <td class="py-3 px-4 text-ink/55 text-xs">${dateStr}</td>
+        <td class="py-3 px-4 font-mono font-bold text-brand-navy">${escapeHtml(s.voucherNumber)}</td>
+        <td class="py-3 px-4 text-ink/55 text-xs">${escapeHtml(dateStr)}</td>
         <td class="py-3 px-4">
           <span class="px-2 py-0.5 rounded-lg text-[11px] font-semibold ${
             s.docType === 'CCF' ? 'bg-clay/10 text-clay border border-clay/20' : 'bg-brand-navy/10 text-brand-navy border border-brand-navy/20'
@@ -1670,8 +1678,8 @@ function renderSalesView() {
             ${s.docType === 'CCF' ? 'Crédito fiscal' : 'Factura'}
           </span>
         </td>
-        <td class="py-3 px-4 font-medium text-ink text-xs max-w-[180px] truncate" title="${clientName}">
-          ${clientName}
+        <td class="py-3 px-4 font-medium text-ink text-xs max-w-[180px] truncate" title="${escapeHtml(clientName)}">
+          ${escapeHtml(clientName)}
         </td>
         <td class="py-3 px-4 font-mono text-right text-xs">${formatCurrency(s.totals.baseGravada)}</td>
         <td class="py-3 px-4 font-mono text-right text-xs text-clay">${formatCurrency(s.totals.ivaDebito)}</td>
@@ -1681,14 +1689,12 @@ function renderSalesView() {
         <td class="py-3 px-4 font-mono font-bold text-right text-xs text-brand-navy">${formatCurrency(s.totals.totalPagar)}</td>
         <td class="py-3 px-4 text-center">
           <button
-            class="text-ink/70 hover:text-clay bg-brand-pearl hover:bg-white border border-line px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 mx-auto"
-            onclick="window.viewSaleVoucher('${s.id}')"
+            type="button"
+            data-action="view-voucher"
+            data-id="${escapeHtml(s.id)}"
+            class="text-ink/70 hover:text-clay bg-brand-pearl hover:bg-white border border-line px-2.5 py-1 rounded-lg text-xs font-semibold inline-flex items-center gap-1"
             title="Ver comprobante"
           >
-            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"></path>
-              <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z"></path>
-            </svg>
             Ver
           </button>
         </td>
@@ -1697,21 +1703,17 @@ function renderSalesView() {
   }).join('');
 }
 
-window.viewSaleVoucher = function(saleId) {
-  const sale = state.sales.find(s => String(s.id) === String(saleId));
-  if (sale) {
-    openVoucherModal(sale);
-  } else {
-    showToast('No se encontró la venta para mostrar el comprobante.', 'warning');
-  }
-};
+function viewSaleVoucher(saleId) {
+  const sale = state.sales.find(s => sameId(s.id, saleId));
+  if (sale) openVoucherModal(sale);
+  else showToast('No se encontró la venta para mostrar el comprobante.', 'warning');
+}
 
 // --- MÓDULO 4: INVENTARIO ---
 function renderInventoryView() {
   const container = document.getElementById('inventory-tbody');
   const statTotalItems = document.getElementById('inv-stat-items');
   const statLowStock = document.getElementById('inv-stat-low');
-
   if (!container) return;
 
   const totalStock = state.products.reduce((acc, p) => acc + p.stock, 0);
@@ -1727,47 +1729,44 @@ function renderInventoryView() {
 
     const photo = p.image || INITIAL_PRODUCTS.find(item => item.code === p.code)?.image || '';
     const thumb = photo
-      ? `<img src="${photo}" alt="" class="w-10 h-10 rounded-lg object-cover bg-brand-pearl shrink-0">`
+      ? `<img src="${escapeHtml(photo)}" alt="" class="w-10 h-10 rounded-lg object-cover bg-brand-pearl shrink-0" onerror="this.remove()">`
       : `<span class="w-10 h-10 rounded-lg bg-brand-pearl text-ink flex items-center justify-center shrink-0">${getProductIcon(p.icon)}</span>`;
 
     return `
       <tr class="hover:bg-brand-pearlLight transition-colors">
-        <td class="py-3 px-4 font-mono font-bold text-ink/70">${p.code}</td>
+        <td class="py-3 px-4 font-mono font-bold text-ink/70">${escapeHtml(p.code)}</td>
         <td class="py-3 px-4">
           <div class="flex items-center gap-3">
             ${thumb}
             <div class="min-w-0">
-              <p class="font-semibold text-ink text-xs">${p.name}</p>
-              <p class="text-[11px] text-ink/55">${p.description}</p>
+              <p class="font-semibold text-ink text-xs">${escapeHtml(p.name)}</p>
+              <p class="text-[11px] text-ink/55">${escapeHtml(p.description)}</p>
             </div>
           </div>
         </td>
         <td class="py-3 px-4">
           <span class="px-2 py-0.5 rounded-md text-[11px] font-semibold bg-brand-pearl text-ink/70 border border-line">
-            ${p.category}
+            ${escapeHtml(p.category)}
           </span>
         </td>
         <td class="py-3 px-4 font-mono text-right text-xs">${formatCurrency(p.price)}</td>
         <td class="py-3 px-4 font-mono text-right text-xs font-semibold text-brand-navy">${formatCurrency(priceWithIva)}</td>
         <td class="py-3 px-4 text-center">
-          <span class="font-mono font-bold text-sm ${isOutOfStock ? 'text-rose-600' : isLow ? 'text-clay' : 'text-ink'}">
-            ${p.stock}
-          </span>
+          <span class="font-mono font-bold text-sm ${isOutOfStock ? 'text-rose-600' : isLow ? 'text-clay' : 'text-ink'}">${p.stock}</span>
         </td>
         <td class="py-3 px-4 text-center">
-          ${
-            isOutOfStock
-              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">Agotado</span>'
-              : isLow
-              ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-clay/15 text-clay">Poco stock</span>'
-              : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-moss/10 text-moss">Disponible</span>'
-          }
+          ${isOutOfStock
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-rose-50 text-rose-700">Agotado</span>'
+            : isLow
+            ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-clay/15 text-clay">Poco stock</span>'
+            : '<span class="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-moss/10 text-moss">Disponible</span>'}
         </td>
         <td class="py-3 px-4 text-center">
           <button
+            type="button"
+            data-action="open-restock"
+            data-id="${escapeHtml(p.id)}"
             class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-brand-pearl hover:bg-white border border-line text-ink/70 hover:text-clay"
-            onclick="window.openRestockModal('${p.id}')"
-            title="Reponer stock"
           >
             Reponer
           </button>
@@ -1777,8 +1776,8 @@ function renderInventoryView() {
   }).join('');
 }
 
-window.openRestockModal = function(productId) {
-  const product = state.products.find(item => String(item.id) === String(productId));
+function openRestockModal(productId) {
+  const product = state.products.find(item => sameId(item.id, productId));
   const modal = document.getElementById('restock-modal');
   const nameEl = document.getElementById('restock-product-name');
   const input = document.getElementById('restock-quantity');
@@ -1789,7 +1788,7 @@ window.openRestockModal = function(productId) {
   input.value = '';
   modal.classList.remove('hidden');
   input.focus();
-};
+}
 
 // --- MODAL DE COMPROBANTE TRIBUTARIO (DTE) ---
 function openVoucherModal(sale) {
@@ -1799,30 +1798,22 @@ function openVoucherModal(sale) {
   if (!modal || !content) return;
 
   const isCCF = sale.docType === 'CCF';
-  const formattedDate = new Date(sale.timestamp).toLocaleString('es-SV', {
-    dateStyle: 'long',
-    timeStyle: 'medium'
-  });
+  const formattedDate = new Date(sale.timestamp).toLocaleString('es-SV', { dateStyle: 'long', timeStyle: 'medium' });
   const amountWords = numberToWords(sale.totals.totalPagar);
 
   content.innerHTML = `
-    <!-- Encabezado -->
     <div class="border-b border-line pb-4 mb-4">
       <div class="flex items-start justify-between gap-4">
         <div class="flex items-start gap-3">
-          <div class="w-14 h-14 rounded-xl bg-brand-navy text-brand-pearl flex items-center justify-center font-bold text-2xl shrink-0">
-            PO
-          </div>
+          <div class="w-14 h-14 rounded-xl bg-brand-navy text-brand-pearl flex items-center justify-center font-bold text-2xl shrink-0">PO</div>
           <div>
-            <h1 class="text-base font-semibold text-ink leading-tight">${TAX_CONFIG.COMPANY.name}</h1>
-            <p class="text-xs font-medium text-clay">${TAX_CONFIG.COMPANY.tradeName}</p>
-            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">${TAX_CONFIG.COMPANY.giro}</p>
-            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">
-              ${TAX_CONFIG.COMPANY.address} · Tel: ${TAX_CONFIG.COMPANY.phone}
-            </p>
+            <h1 class="text-base font-semibold text-ink leading-tight">${escapeHtml(TAX_CONFIG.COMPANY.name)}</h1>
+            <p class="text-xs font-medium text-clay">${escapeHtml(TAX_CONFIG.COMPANY.tradeName)}</p>
+            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">${escapeHtml(TAX_CONFIG.COMPANY.giro)}</p>
+            <p class="text-[11px] text-ink/60 leading-tight mt-0.5">${escapeHtml(TAX_CONFIG.COMPANY.address)} · Tel: ${escapeHtml(TAX_CONFIG.COMPANY.phone)}</p>
             <div class="flex items-center gap-3 text-[11px] font-mono text-ink/70 mt-1 font-medium">
-              <span>NIT: ${TAX_CONFIG.COMPANY.nit}</span>
-              <span>NRC: ${TAX_CONFIG.COMPANY.nrc}</span>
+              <span>NIT: ${escapeHtml(TAX_CONFIG.COMPANY.nit)}</span>
+              <span>NRC: ${escapeHtml(TAX_CONFIG.COMPANY.nrc)}</span>
             </div>
           </div>
         </div>
@@ -1832,7 +1823,7 @@ function openVoucherModal(sale) {
           <h2 class="text-sm font-semibold text-ink py-1 border-y border-line my-1">
             ${isCCF ? 'Crédito fiscal' : 'Factura de consumidor final'}
           </h2>
-          <p class="text-sm font-bold font-mono text-ink">${sale.voucherNumber}</p>
+          <p class="text-sm font-bold font-mono text-ink">${escapeHtml(sale.voucherNumber)}</p>
           <p class="text-[11px] font-mono text-ink/50 mt-1">Simulado · El Salvador</p>
         </div>
       </div>
@@ -1840,48 +1831,42 @@ function openVoucherModal(sale) {
       <div class="grid grid-cols-2 gap-2 mt-3 pt-2 border-t border-line text-[11px] font-mono text-ink/70 bg-brand-pearlLight p-2 rounded-lg">
         <div>
           <span class="font-semibold text-ink/80">UUID (simulado):</span><br/>
-          <span class="break-all text-brand-navy font-medium">${sale.dteUUID}</span>
+          <span class="break-all text-brand-navy font-medium">${escapeHtml(sale.dteUUID)}</span>
         </div>
         <div>
           <span class="font-semibold text-ink/80">Emitido el:</span><br/>
-          <span>${formattedDate}</span>
+          <span>${escapeHtml(formattedDate)}</span>
         </div>
       </div>
     </div>
 
-    <!-- Cliente -->
     <div class="bg-brand-pearlLight border border-line rounded-xl p-3 mb-4 text-xs">
       <div class="grid grid-cols-2 gap-x-4 gap-y-1.5">
         <div>
           <span class="text-ink/55 font-medium">Cliente:</span>
-          <p class="font-semibold text-ink">${isCCF ? sale.customer.businessName : (sale.customer.name || 'Consumidor Final')}</p>
+          <p class="font-semibold text-ink">${escapeHtml(isCCF ? sale.customer.businessName : (sale.customer.name || 'Consumidor Final'))}</p>
         </div>
         <div>
           <span class="text-ink/55 font-medium">${isCCF ? 'NRC:' : 'DUI / documento:'}</span>
-          <p class="font-mono font-semibold text-ink">${isCCF ? sale.customer.nrc : (sale.customer.docNumber || 'Sin consignar')}</p>
+          <p class="font-mono font-semibold text-ink">${escapeHtml(isCCF ? sale.customer.nrc : (sale.customer.docNumber || 'Sin consignar'))}</p>
         </div>
-        ${
-          isCCF
-            ? `
+        ${isCCF ? `
           <div>
             <span class="text-ink/55 font-medium">NIT / DUI:</span>
-            <p class="font-mono text-ink">${sale.customer.nit || '—'}</p>
+            <p class="font-mono text-ink">${escapeHtml(sale.customer.nit || '—')}</p>
           </div>
           <div>
             <span class="text-ink/55 font-medium">Giro:</span>
-            <p class="text-ink">${sale.customer.giro || '—'}</p>
+            <p class="text-ink">${escapeHtml(sale.customer.giro || '—')}</p>
           </div>
           <div class="col-span-2">
             <span class="text-ink/55 font-medium">Dirección:</span>
-            <p class="text-ink">${sale.customer.address || 'San Miguel, El Salvador'}</p>
+            <p class="text-ink">${escapeHtml(sale.customer.address || 'San Miguel, El Salvador')}</p>
           </div>
-        `
-            : ''
-        }
+        ` : ''}
       </div>
     </div>
 
-    <!-- Productos -->
     <div class="border border-line rounded-xl overflow-hidden mb-4">
       <table class="w-full text-xs text-left">
         <thead class="bg-brand-pearl text-ink/70 font-semibold text-[11px]">
@@ -1897,10 +1882,10 @@ function openVoucherModal(sale) {
           ${sale.items.map(item => `
             <tr>
               <td class="py-2 px-3 text-center font-semibold text-ink">${item.quantity}</td>
-              <td class="py-2 px-3 text-ink/50 text-[11px]">${item.code}</td>
+              <td class="py-2 px-3 text-ink/50 text-[11px]">${escapeHtml(item.code)}</td>
               <td class="py-2 px-3 font-sans">
-                <p class="font-semibold text-ink">${item.name}</p>
-                <p class="text-[10px] text-ink/50">${item.warranty || 'Garantía legal'}</p>
+                <p class="font-semibold text-ink">${escapeHtml(item.name)}</p>
+                <p class="text-[10px] text-ink/50">${escapeHtml(item.warranty || 'Garantía legal')}</p>
               </td>
               <td class="py-2 px-3 text-right text-ink/70">${formatCurrency(item.price)}</td>
               <td class="py-2 px-3 text-right font-semibold text-ink">${formatCurrency(item.lineBase)}</td>
@@ -1910,23 +1895,10 @@ function openVoucherModal(sale) {
       </table>
     </div>
 
-    <!-- Montos -->
     <div class="grid grid-cols-2 gap-4 items-start mb-4">
       <div class="p-3 bg-brand-pearlLight border border-line rounded-xl text-xs">
         <span class="text-[11px] font-semibold text-ink/60 block mb-1">Monto en letras</span>
-        <p class="font-semibold text-ink text-[11px] leading-snug">${amountWords}</p>
-
-        <div class="mt-3 pt-3 border-t border-line flex items-center gap-3">
-          <div class="w-16 h-16 bg-white border border-line p-1 flex items-center justify-center shrink-0">
-            <svg class="w-14 h-14 text-ink" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M2 2h8v8H2V2zm2 2v4h4V4H4zm10-2h8v8h-8V2zm2 2v4h4V4h-4zM2 14h8v8H2v-8zm2 2v4h4v-4H4zm14 0h-4v2h2v2h-2v2h4v-2h2v-2h-2v-2zm-2 2h2v2h-2v-2zM14 14h2v2h-2v-2zm4 4v4h4v-4h-4z"/>
-            </svg>
-          </div>
-          <div class="text-[11px] text-ink/55 leading-tight">
-            <p class="font-semibold text-ink/80">Código ilustrativo</p>
-            <p class="mt-0.5">Es decorativo: no permite consulta real ante Hacienda.</p>
-          </div>
-        </div>
+        <p class="font-semibold text-ink text-[11px] leading-snug">${escapeHtml(amountWords)}</p>
       </div>
 
       <div class="border border-line rounded-xl overflow-hidden font-mono text-xs">
@@ -1942,16 +1914,12 @@ function openVoucherModal(sale) {
           <span class="text-ink/70 font-sans font-medium">Subtotal con IVA:</span>
           <span class="font-semibold text-ink">${formatCurrency(sale.totals.subtotalConIva)}</span>
         </div>
-        ${
-          sale.totals.retencion1 > 0
-            ? `
+        ${sale.totals.retencion1 > 0 ? `
           <div class="p-2.5 flex justify-between bg-rose-50 border-b border-line text-rose-700">
             <span class="font-sans font-medium">Retención 1%:</span>
             <span class="font-semibold">- ${formatCurrency(sale.totals.retencion1)}</span>
           </div>
-        `
-            : ''
-        }
+        ` : ''}
         <div class="p-3 flex justify-between bg-ink text-white items-baseline">
           <span class="font-sans font-semibold text-sm">Total a pagar</span>
           <span class="font-bold text-lg font-mono">${formatCurrency(sale.totals.totalPagar)}</span>
@@ -1969,18 +1937,13 @@ function openVoucherModal(sale) {
 }
 
 function closeVoucherModal() {
-  const modal = document.getElementById('voucher-modal');
-  if (modal) {
-    modal.classList.add('hidden');
-  }
+  document.getElementById('voucher-modal')?.classList.add('hidden');
   state.activeModalVoucher = null;
 }
 
-// --- NOTIFICACIONES TOAST ---
 function showToast(message, type = 'info') {
   const toast = document.getElementById('toast-notification');
   const toastMsg = document.getElementById('toast-message');
-  const toastIcon = document.getElementById('toast-icon');
   if (!toast || !toastMsg) return;
 
   toastMsg.textContent = message;
@@ -1999,34 +1962,21 @@ function showToast(message, type = 'info') {
   }, 3500);
 }
 
-// Helper para iconos SVG en tarjetas de producto
 function getProductIcon(type) {
-  switch (type) {
-    case 'sofa':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 11V7a2 2 0 012-2h12a2 2 0 012 2v4m-16 0a3 3 0 003 3h10a3 3 0 003-3m-16 0v7a2 2 0 002 2h1a2 2 0 002-2v-2h8v2a2 2 0 002 2h1a2 2 0 002-2v-7"></path></svg>`;
-    case 'table':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 10h18M5 10v10M19 10v10M8 10V4h8v6"></path></svg>`;
-    case 'bed':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 12l2-6h14l2 6M3 12v7a1 1 0 001 1h16a1 1 0 001-1v-7M3 12h18M6 8h4v4H6z"></path></svg>`;
-    case 'wardrobe':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 4h14v16H5zM12 4v16M9 12h.01M15 12h.01"></path></svg>`;
-    case 'fridge':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM5 10h14M8 6v2M8 14v4"></path></svg>`;
-    case 'washing-machine':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 3h14v18H5zM12 17a4 4 0 100-8 4 4 0 000 8zm-4-11h.01M10 6h.01M16 6h2"></path></svg>`;
-    case 'cooker':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 4h14v16H5zM8 7h.01M12 7h.01M16 7h.01M8 11h8v6H8z"></path></svg>`;
-    case 'microwave':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 6h18v12H3zM6 10h8v5H6zm11-1h2M17 12h2M17 15h2"></path></svg>`;
-    case 'tv':
-    case 'tv-large':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path></svg>`;
-    case 'speaker':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6 9H4a1 1 0 00-1 1v4a1 1 0 001 1h2l4 4V5L6 9z"></path></svg>`;
-    case 'ac':
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 6h18v6H3zm4 9l1 3m4-3l1 3m4-3l1 3"></path></svg>`;
-    default:
-      return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path></svg>`;
-  }
+  const icons = {
+    sofa: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M4 11V7a2 2 0 012-2h12a2 2 0 012 2v4m-16 0a3 3 0 003 3h10a3 3 0 003-3m-16 0v7a2 2 0 002 2h1a2 2 0 002-2v-2h8v2a2 2 0 002 2h1a2 2 0 002-2v-7"></path>',
+    table: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 10h18M5 10v10M19 10v10M8 10V4h8v6"></path>',
+    bed: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 12l2-6h14l2 6M3 12v7a1 1 0 001 1h16a1 1 0 001-1v-7M3 12h18M6 8h4v4H6z"></path>',
+    wardrobe: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 4h14v16H5zM12 4v16M9 12h.01M15 12h.01"></path>',
+    fridge: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M6 3h12a1 1 0 011 1v16a1 1 0 01-1 1H6a1 1 0 01-1-1V4a1 1 0 011-1zM5 10h14M8 6v2M8 14v4"></path>',
+    'washing-machine': '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 3h14v18H5zM12 17a4 4 0 100-8 4 4 0 000 8zm-4-11h.01M10 6h.01M16 6h2"></path>',
+    cooker: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M5 4h14v16H5zM8 7h.01M12 7h.01M16 7h.01M8 11h8v6H8z"></path>',
+    microwave: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 6h18v12H3zM6 10h8v5H6zm11-1h2M17 12h2M17 15h2"></path>',
+    tv: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>',
+    'tv-large': '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z"></path>',
+    speaker: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M15.536 8.464a5 5 0 010 7.072M17.95 6.05a8 8 0 010 11.9M6 9H4a1 1 0 00-1 1v4a1 1 0 001 1h2l4 4V5L6 9z"></path>',
+    ac: '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M3 6h18v6H3zm4 9l1 3m4-3l1 3m4-3l1 3"></path>'
+  };
+  const path = icons[type] || '<path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20 7l-8-4-8 4m16 0l-8 4m8-4v10l-8 4m0-10L4 7m8 4v10M4 7v10l8 4"></path>';
+  return `<svg class="w-10 h-10" fill="none" stroke="currentColor" viewBox="0 0 24 24">${path}</svg>`;
 }
-

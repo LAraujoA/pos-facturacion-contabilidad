@@ -9,14 +9,14 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Azeret+Mono:wght@500;600&family=Host+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 
-  <!-- Tailwind CSS CDN + su configuración (debe ir en este orden) -->
+  <!-- Tailwind CSS CDN + su configuración -->
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="./js/tailwind-config.js"></script>
 
-  <!-- URL de la API (déjala vacía en api-config.js para modo local) -->
+  <!-- URL de la API -->
   <script src="./js/api-config.js"></script>
 
-  <!-- Estilos propios (impresión del comprobante y scrollbar) -->
+  <!-- Estilos propios -->
   <link rel="stylesheet" href="./css/styles.css" />
 </head>
 <body class="h-full flex flex-col font-sans text-ink antialiased overflow-hidden">
@@ -28,7 +28,7 @@
         src="img/logo.jpg"
         alt="Perla de Oriente"
         class="h-9 w-9 rounded-lg object-cover bg-paper"
-        onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'36\' height=\'36\' viewBox=\'0 0 36 36\'><rect width=\'36\' height=\'36\' rx=\'8\' fill=\'%23032304\'/><text x=\'50%25\' y=\'56%25\' font-size=\'13\' font-weight=\'700\' fill=\'%23C5FBC6\' text-anchor=\'middle\' dominant-baseline=\'middle\' font-family=\'sans-serif\'>P</text></svg>';"
+        onerror="this.onerror=null; this.src='data:image/svg+xml;utf8,<svg xmlns=\'http://www.w3.org/2000/svg\' width=\'36\' height=\'36\' viewBox=\'0 0 36 36\'><rect width=\'36\' height=\'36\' rx=\'8\' fill=\'%23032304\'/><text x=\'50%25\' y=\'56%25\' font-size=\'13\' font-weight=\'700\' fill=\'%23C5FBC6\' text-anchor=\'middle\' dominant-baseline=\'middle\' font-family=\'sans-serif\'>PO</text></svg>';"
       />
       <div class="min-w-0">
         <h1 class="text-[15px] font-semibold tracking-tight leading-none">Perla de Oriente</h1>
@@ -47,10 +47,15 @@
         <span class="app-kicker !text-[10px]">DTE demo</span>
       </div>
 
-      <span id="api-status" class="hidden lg:inline-flex items-center gap-1.5 text-slate-600 border border-line px-3 py-1.5 rounded-full text-[12px] font-medium">
-        <span class="w-1.5 h-1.5 rounded-full bg-moss"></span>
+      <button
+        id="api-status"
+        type="button"
+        title="Haz clic para sincronizar con SQL Server"
+        class="inline-flex items-center gap-1.5 text-slate-600 border border-line px-3 py-1.5 rounded-full text-[12px] font-medium hover:bg-paper transition-colors"
+      >
+        <span class="w-2 h-2 rounded-full bg-slate-400"></span>
         <span>API local</span>
-      </span>
+      </button>
 
       <div class="flex items-center text-ink font-mono text-[12px] px-3 py-1.5 rounded-full border border-line">
         <span id="live-clock">--:--:--</span>
@@ -58,7 +63,7 @@
     </div>
   </header>
 
-  <!-- 2. CONTENEDOR PRINCIPAL: SIDEBAR + ÁREA DE TRABAJO -->
+  <!-- 2. CONTENEDOR PRINCIPAL -->
   <div class="flex flex-1 overflow-hidden">
 
     <!-- SIDEBAR -->
@@ -68,6 +73,7 @@
           <p class="app-kicker px-3 mb-3 !text-[10px] text-slate-600">Módulos</p>
           <nav class="space-y-1">
             <button
+              type="button"
               data-nav-tab="pos"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-left bg-ink text-white"
             >
@@ -78,6 +84,7 @@
             </button>
 
             <button
+              type="button"
               data-nav-tab="accounting"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left"
             >
@@ -88,6 +95,7 @@
             </button>
 
             <button
+              type="button"
               data-nav-tab="reports"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left"
             >
@@ -98,6 +106,7 @@
             </button>
 
             <button
+              type="button"
               data-nav-tab="fiscal"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left"
             >
@@ -108,6 +117,7 @@
             </button>
 
             <button
+              type="button"
               data-nav-tab="sales"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left"
             >
@@ -118,6 +128,7 @@
             </button>
 
             <button
+              type="button"
               data-nav-tab="inventory"
               class="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg text-[13px] font-medium text-slate-600 hover:bg-white hover:text-ink text-left"
             >
@@ -129,7 +140,7 @@
           </nav>
         </div>
 
-        <!-- Reglas de negocio, como bloque con cabecera -->
+        <!-- Reglas fiscales -->
         <div class="bg-brand-gold rounded-2xl p-4">
           <p class="app-kicker !text-[10px] mb-3">Reglas fiscales</p>
           <div class="space-y-2.5">
@@ -171,160 +182,185 @@
 
         <div class="flex-1 min-h-0 flex flex-col lg:flex-row gap-4">
 
-        <!-- CATÁLOGO -->
-        <div class="flex-1 flex flex-col min-h-0 min-w-0">
-          <div class="shrink-0 space-y-3 mb-3">
-            <div class="relative">
-              <svg class="w-4 h-4 text-ink/40 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-                <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
-              </svg>
-              <input
-                id="pos-search-input"
-                type="text"
-                placeholder="Buscar producto o código..."
-                class="w-full pl-10 pr-4 py-3 bg-white border border-line rounded-2xl text-[13px] text-ink placeholder-ink/40 focus:outline-none focus:ring-2 focus:ring-ink"
-              />
-            </div>
-            <div id="pos-category-filters" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
-          </div>
-
-          <div class="flex-1 overflow-y-auto min-h-0 pr-1">
-            <div id="pos-products-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
-          </div>
-        </div>
-
-        <!-- TICKET -->
-        <div class="w-full lg:w-[360px] flex flex-col gap-3 shrink-0 min-h-0">
-        <div class="app-panel flex-1 flex flex-col min-h-0">
-          <div class="px-4 py-4 flex items-center justify-between border-b border-line bg-white">
-            <div>
-              <p class="app-kicker !text-[10px] text-slate-600 mb-1">Ticket</p>
-              <h2 class="text-[18px] font-semibold tracking-tight text-ink leading-tight">Venta en curso</h2>
-            </div>
-            <span id="cart-items-count" class="bg-brand-gold text-ink text-[12px] font-semibold px-2 py-0.5 font-mono">
-              0
-            </span>
-          </div>
-
-          <div class="p-3.5 space-y-3 overflow-y-auto flex-1">
-            <!-- Tipo de comprobante -->
-            <div>
-              <p class="text-[11px] font-semibold text-ink/55 mb-1.5">Tipo de comprobante</p>
-              <div class="grid grid-cols-2 gap-1 p-1 bg-brand-pearl rounded-xl text-xs font-semibold">
-                <button id="doctype-fac" class="py-1.5 px-2 rounded-lg text-center bg-white text-ink shadow-sm border border-line">Factura</button>
-                <button id="doctype-ccf" class="py-1.5 px-2 rounded-lg text-center text-ink/55 hover:text-ink">Crédito fiscal</button>
-              </div>
-            </div>
-
-            <!-- Forma de pago -->
-            <div>
-              <p class="text-[11px] font-semibold text-ink/55 mb-1.5">Forma de pago</p>
-              <select
-                id="payment-method"
-                class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay"
-              >
-                <option value="cash">Efectivo</option>
-                <option value="card">Tarjeta</option>
-                <option value="credit">Crédito</option>
-              </select>
-            </div>
-
-            <!-- Datos del cliente -->
-            <div class="app-inset p-3">
-              <div class="flex items-center gap-2 mb-2.5">
-                <span class="w-1.5 h-1.5 rounded-full bg-clay"></span>
-                <p class="text-[11px] font-semibold text-ink/70">Datos del cliente</p>
-              </div>
-              <div id="fac-fields" class="space-y-2">
+          <!-- CATÁLOGO -->
+          <div class="flex-1 flex flex-col min-h-0 min-w-0">
+            <div class="shrink-0 space-y-3 mb-3">
+              <div class="relative">
+                <svg class="w-4 h-4 text-ink/40 absolute left-3.5 top-1/2 -translate-y-1/2" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-6-6m2-5a7 7 0 11-14 0 7 7 0 0114 0z"></path>
+                </svg>
                 <input
-                  id="cust-fac-name"
+                  id="pos-search-input"
                   type="text"
-                  placeholder="Nombre del cliente (opcional)"
-                  class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay"
-                />
-                <input
-                  id="cust-fac-doc"
-                  type="text"
-                  inputmode="numeric"
-                  maxlength="9"
-                  placeholder="DUI (9 dígitos + verificador)"
-                  class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay font-mono"
+                  placeholder="Buscar producto o código (F2)..."
+                  class="w-full pl-10 pr-4 py-3 bg-white border border-line rounded-2xl text-[13px] text-ink placeholder-ink/40 focus:outline-none focus:ring-2 focus:ring-ink"
                 />
               </div>
-              <div id="ccf-fields" class="space-y-2 hidden">
-                <input
-                  id="cust-ccf-name"
-                  type="text"
-                  placeholder="Nombre o razón social *"
-                  class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay font-medium"
-                />
-                <div class="grid grid-cols-2 gap-2">
-                  <input id="cust-ccf-nrc" type="text" placeholder="NRC (ej. 123456-7) *" class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay font-mono" />
-                  <input id="cust-ccf-nit" type="text" placeholder="NIT (14 dígitos) o DUI (9) *" class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay font-mono" />
+              <div id="pos-category-filters" class="flex items-center gap-2 overflow-x-auto pb-1"></div>
+            </div>
+
+            <div class="flex-1 overflow-y-auto min-h-0 pr-1">
+              <div id="pos-products-grid" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-3"></div>
+            </div>
+          </div>
+
+          <!-- TICKET -->
+          <div class="w-full lg:w-[380px] flex flex-col gap-3 shrink-0 min-h-0">
+            <div class="app-panel flex-1 flex flex-col min-h-0">
+              <div class="px-4 py-3 flex items-center justify-between border-b border-line bg-white shrink-0">
+                <div>
+                  <p class="app-kicker !text-[10px] text-slate-600 mb-0.5">Ticket</p>
+                  <h2 class="text-[16px] font-semibold tracking-tight text-ink leading-tight">Venta en curso</h2>
                 </div>
+                <span id="cart-items-count" class="bg-brand-gold text-ink text-[12px] font-semibold px-2.5 py-0.5 rounded-full font-mono">
+                  0
+                </span>
+              </div>
+
+              <div class="p-3.5 space-y-3 overflow-y-auto flex-1">
+                <!-- Comprobante y Forma de Pago -->
                 <div class="grid grid-cols-2 gap-2">
-                  <input id="cust-ccf-giro" type="text" placeholder="Giro / actividad *" class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay" />
-                  <input id="cust-ccf-address" type="text" placeholder="Dirección (opcional)" class="w-full px-2.5 py-2 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-1 focus:ring-clay" />
+                  <div>
+                    <p class="text-[11px] font-semibold text-ink/55 mb-1">Comprobante</p>
+                    <div class="grid grid-cols-2 gap-1 p-0.5 bg-brand-pearl rounded-lg text-[11px] font-semibold border border-line">
+                      <button type="button" id="doctype-fac" class="py-1.5 px-1.5 rounded-md text-center bg-white text-ink border border-line">Factura</button>
+                      <button type="button" id="doctype-ccf" class="py-1.5 px-1.5 rounded-md text-center text-ink/55 hover:text-ink">CCF</button>
+                    </div>
+                  </div>
+                  <div>
+                    <label for="payment-method" class="block text-[11px] font-semibold text-ink/55 mb-1">Forma de pago</label>
+                    <select
+                      id="payment-method"
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss"
+                    >
+                      <option value="cash">Efectivo</option>
+                      <option value="card">Tarjeta POS</option>
+                      <option value="credit">Crédito (15d)</option>
+                    </select>
+                  </div>
+                </div>
+
+                <!-- Datos del cliente -->
+                <div class="app-inset p-2.5">
+                  <div class="flex items-center justify-between mb-2">
+                    <div class="flex items-center gap-1.5">
+                      <span class="w-1.5 h-1.5 rounded-full bg-clay"></span>
+                      <p class="text-[11px] font-semibold text-ink/70">Datos del cliente</p>
+                    </div>
+                    <span class="text-[10px] text-ink/45">F2 buscar</span>
+                  </div>
+                  <div id="fac-fields" class="grid grid-cols-2 gap-2">
+                    <input
+                      id="cust-fac-name"
+                      type="text"
+                      placeholder="Nombre (opcional)"
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss"
+                    />
+                    <input
+                      id="cust-fac-doc"
+                      type="text"
+                      inputmode="numeric"
+                      maxlength="9"
+                      placeholder="DUI (9 dígitos)"
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss font-mono"
+                    />
+                  </div>
+                  <div id="ccf-fields" class="space-y-2 hidden">
+                    <input
+                      id="cust-ccf-name"
+                      type="text"
+                      placeholder="Nombre o razón social *"
+                      class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss font-medium"
+                    />
+                    <div class="grid grid-cols-2 gap-2">
+                      <input id="cust-ccf-nrc" type="text" placeholder="NRC (ej. 123456-7) *" class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss font-mono" />
+                      <input id="cust-ccf-nit" type="text" placeholder="NIT (14) o DUI (9) *" class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss font-mono" />
+                    </div>
+                    <div class="grid grid-cols-2 gap-2">
+                      <input id="cust-ccf-giro" type="text" placeholder="Giro / actividad *" class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss" />
+                      <input id="cust-ccf-address" type="text" placeholder="Dirección (opcional)" class="w-full px-2.5 py-1.5 text-xs bg-white border border-line rounded-lg focus:outline-none focus:ring-2 focus:ring-moss/30 focus:border-moss" />
+                    </div>
+                  </div>
+                  <div id="retention-row" class="pt-2 mt-2 border-t border-line flex items-center justify-between gap-2 text-xs hidden">
+                    <label for="retention-switch" class="flex items-center gap-2 cursor-pointer select-none">
+                      <input id="retention-switch" type="checkbox" class="w-3.5 h-3.5 text-clay rounded border-line focus:ring-clay" />
+                      <span class="text-ink font-medium text-[11px]">Gran contribuyente</span>
+                    </label>
+                    <span class="text-[10px] text-ink/50 font-mono">Retiene 1% ≥ $100</span>
+                  </div>
+                </div>
+
+                <!-- Productos en el ticket -->
+                <div>
+                  <div class="flex items-center justify-between mb-1.5">
+                    <p class="text-[11px] font-semibold text-ink/70">En el ticket</p>
+                    <span class="text-[10px] text-ink/45">Ajusta cantidades</span>
+                  </div>
+                  <div id="pos-cart-items" class="space-y-2 min-h-[110px] max-h-[240px] overflow-y-auto pr-0.5"></div>
                 </div>
               </div>
-              <div id="retention-row" class="pt-2.5 mt-2.5 border-t border-line flex items-center justify-between gap-2 text-xs">
-                <label for="retention-switch" class="flex items-center gap-2 cursor-pointer select-none">
-                  <input id="retention-switch" type="checkbox" class="w-4 h-4 text-clay rounded border-line focus:ring-clay" />
-                  <span class="text-ink font-medium">Gran contribuyente</span>
-                </label>
-                <span class="text-[10px] text-ink/50 font-mono">Retiene 1% desde $100</span>
+            </div>
+
+            <!-- BLOQUE DE COBRO -->
+            <div class="shrink-0 rounded-2xl p-4 space-y-2.5" style="background:#095F0A">
+              <div class="flex items-center justify-between gap-3">
+                <span class="inline-flex px-2 py-0.5 text-[10px] font-semibold tracking-[0.14em] uppercase" style="background:#17EE1A;color:#032304;font-family:'Azeret Mono',monospace">Por cobrar</span>
+                <span class="text-[11px]" style="color:#C5FBC6">Incluye IVA 13%</span>
+              </div>
+              <p id="calc-total" class="text-[38px] leading-none font-semibold tracking-tight app-num" style="color:#C5FBC6">$0.00</p>
+              
+              <div class="grid grid-cols-2 gap-2 text-[11px]" style="color:#C5FBC6">
+                <div class="rounded-lg px-2.5 py-1.5" style="background:rgba(255,255,255,.08)">
+                  <p class="opacity-75">Base gravada</p>
+                  <p id="calc-subtotal" class="font-semibold app-num">$0.00</p>
+                </div>
+                <div class="rounded-lg px-2.5 py-1.5" style="background:rgba(255,255,255,.08)">
+                  <p class="opacity-75">IVA 13%</p>
+                  <p id="calc-iva" class="font-semibold app-num">$0.00</p>
+                </div>
+              </div>
+
+              <!-- Calculadora de efectivo recibido y vuelto -->
+              <div id="cash-tendered-row" class="grid grid-cols-2 gap-2 pt-0.5">
+                <div class="rounded-lg px-2.5 py-1.5" style="background:rgba(255,255,255,.12)">
+                  <label for="cash-received" class="block text-[10px] opacity-80" style="color:#C5FBC6">Efectivo recibido</label>
+                  <input
+                    id="cash-received"
+                    type="number"
+                    min="0"
+                    step="0.01"
+                    placeholder="0.00"
+                    class="w-full bg-transparent text-xs font-mono font-bold outline-none app-num placeholder-white/40"
+                    style="color:#FFFFFF"
+                  />
+                </div>
+                <div class="rounded-lg px-2.5 py-1.5" style="background:rgba(255,255,255,.08)">
+                  <p class="text-[10px] opacity-80" style="color:#C5FBC6">Cambio / Vuelto</p>
+                  <p id="cash-change" class="text-xs font-mono font-bold app-num mt-0.5" style="color:#17EE1A">$0.00</p>
+                </div>
+              </div>
+
+              <div id="calc-retention-row" class="hidden justify-between text-[11px] font-medium" style="color:#C5FBC6">
+                <span>Retención 1% GC</span>
+                <span id="calc-retention" class="font-semibold app-num">-$0.00</span>
+              </div>
+
+              <div class="grid grid-cols-3 gap-2 pt-1">
+                <button type="button" id="btn-clear-cart" class="col-span-1 py-2.5 px-3 rounded-full text-[13px] font-medium bg-transparent border border-white/25 hover:bg-white/10" style="color:#C5FBC6">
+                  Limpiar
+                </button>
+                <button type="button" id="btn-checkout" disabled class="col-span-2 py-2.5 px-3 rounded-full text-[13px] font-medium bg-white text-ink disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2 hover:bg-brand-pearl">
+                  <span>Facturar</span>
+                  <span aria-hidden="true">→</span>
+                </button>
               </div>
             </div>
-
-            <!-- Productos en el ticket -->
-            <div>
-              <div class="flex items-center justify-between mb-2">
-                <p class="text-[11px] font-semibold text-ink/70">En el ticket</p>
-                <span class="text-[10px] text-ink/45">Toca + para agregar unidades</span>
-              </div>
-              <div id="pos-cart-items" class="space-y-2 min-h-[120px] max-h-[280px] overflow-y-auto"></div>
-            </div>
           </div>
-
-        </div>
-
-        <div class="shrink-0 rounded-2xl p-4 space-y-3" style="background:#095F0A">
-          <div class="flex items-center justify-between gap-3">
-            <span class="inline-flex px-2 py-0.5 text-[10px] font-semibold tracking-[0.14em] uppercase" style="background:#17EE1A;color:#032304;font-family:'Azeret Mono',monospace">Por cobrar</span>
-            <span class="text-[12px]" style="color:#C5FBC6">Incluye impuestos</span>
-          </div>
-          <p id="calc-total" class="text-[44px] leading-none font-semibold tracking-tight app-num" style="color:#C5FBC6">$0.00</p>
-          <div class="grid grid-cols-2 gap-2 text-[12px]" style="color:#C5FBC6">
-            <div class="rounded-lg px-3 py-2" style="background:rgba(255,255,255,.08)">
-              <p class="opacity-70">Base gravada</p>
-              <p id="calc-subtotal" class="font-semibold app-num mt-0.5">$0.00</p>
-            </div>
-            <div class="rounded-lg px-3 py-2" style="background:rgba(255,255,255,.08)">
-              <p class="opacity-70">IVA 13%</p>
-              <p id="calc-iva" class="font-semibold app-num mt-0.5">$0.00</p>
-            </div>
-          </div>
-          <div id="calc-retention-row" class="hidden justify-between text-[12px] font-medium" style="color:#C5FBC6">
-            <span>Retención 1%</span>
-            <span id="calc-retention" class="font-semibold app-num">-$0.00</span>
-          </div>
-          <div class="grid grid-cols-3 gap-2 pt-1">
-            <button id="btn-clear-cart" class="col-span-1 py-2.5 px-3 rounded-full text-[13px] font-medium bg-transparent border border-white/25 hover:bg-white/10" style="color:#C5FBC6">
-              Limpiar
-            </button>
-            <button id="btn-checkout" disabled class="col-span-2 py-2.5 px-3 rounded-full text-[13px] font-medium bg-white text-ink disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2">
-              <span>Facturar</span>
-              <span aria-hidden="true">→</span>
-            </button>
-          </div>
-        </div>
-        </div>
         </div>
       </section>
 
       <!-- VISTA 2: LIBRO DIARIO CONTABLE -->
       <section id="view-accounting" class="h-full flex flex-col space-y-4 hidden">
-        <!-- Resumen del libro diario -->
         <div class="app-panel">
           <div class="app-panel-head">
             <div class="app-icon-tile">
@@ -354,15 +390,11 @@
           </div>
         </div>
 
-        <!-- Contenedor de Partidas de Diario -->
-        <div id="journal-entries-container" class="flex-1 overflow-y-auto space-y-4 pr-1">
-          <!-- Rellenado dinámicamente -->
-        </div>
+        <div id="journal-entries-container" class="flex-1 overflow-y-auto space-y-4 pr-1"></div>
       </section>
 
       <!-- VISTA 3: LIBRO DE VENTAS -->
       <section id="view-sales" class="h-full flex flex-col space-y-4 hidden">
-        <!-- Indicadores de ventas -->
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="app-panel p-4">
             <p class="app-kicker !text-[10px] text-slate-600">Sesión</p>
@@ -386,7 +418,6 @@
           </div>
         </div>
 
-        <!-- Libro de ventas -->
         <div class="app-panel flex-1 flex flex-col min-h-0">
           <div class="app-panel-head">
             <div class="app-icon-tile !w-9 !h-9 !flex-none">
@@ -420,7 +451,6 @@
 
       <!-- VISTA 4: INVENTARIO -->
       <section id="view-inventory" class="h-full flex flex-col space-y-4 hidden">
-        <!-- Indicadores de stock -->
         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
           <div class="rounded-2xl p-4 bg-brand-gold">
             <p class="app-kicker !text-[10px]">Bodega</p>
@@ -434,16 +464,24 @@
           </div>
         </div>
 
-        <!-- Existencias -->
         <div class="app-panel flex-1 flex flex-col min-h-0">
-          <div class="app-panel-head">
-            <div class="app-icon-tile !w-9 !h-9 !flex-none">
-              <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
+          <div class="app-panel-head justify-between">
+            <div class="flex items-center gap-3">
+              <div class="app-icon-tile !w-9 !h-9 !flex-none">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M4 6h16M4 10h16M4 14h16M4 18h16"></path></svg>
+              </div>
+              <div>
+                <h3 class="text-sm font-bold text-ink leading-tight">Productos y existencias</h3>
+                <p class="text-[11px] text-ink/55">Bodega San Miguel</p>
+              </div>
             </div>
-            <div>
-              <h3 class="text-sm font-bold text-ink leading-tight">Productos y existencias</h3>
-              <p class="text-[11px] text-ink/55">Bodega San Miguel</p>
-            </div>
+            <button
+              type="button"
+              id="btn-open-new-product"
+              class="px-3.5 py-2 rounded-full bg-ink text-white text-xs font-semibold hover:bg-brand-dark flex items-center gap-1.5"
+            >
+              <span>+ Nuevo producto</span>
+            </button>
           </div>
           <div class="flex-1 overflow-y-auto">
             <table class="w-full text-left text-xs">
@@ -481,11 +519,11 @@
               </p>
             </div>
             <div class="ml-auto flex flex-wrap items-center gap-1.5 no-print">
-              <button data-report-tab="trialBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Comprobación</button>
-              <button data-report-tab="income" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Resultados</button>
-              <button data-report-tab="balance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance general</button>
-              <button data-report-tab="f07" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">F-07</button>
-              <button id="btn-generate-report" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark flex items-center gap-1.5">
+              <button type="button" data-report-tab="trialBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Comprobación</button>
+              <button type="button" data-report-tab="income" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Resultados</button>
+              <button type="button" data-report-tab="balance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance general</button>
+              <button type="button" data-report-tab="f07" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">F-07</button>
+              <button type="button" id="btn-generate-report" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
                 Generar reporte
               </button>
@@ -631,7 +669,7 @@
               <div class="app-panel-head justify-between">
                 <div>
                   <h3 class="text-xs font-bold text-ink">Balance general</h3>
-                  <p class="text-[11px] text-ink/50">La utilidad del ejercicio se incorpora al patrimonio. No hay asiento de apertura en esta demo.</p>
+                  <p class="text-[11px] text-ink/50">La utilidad del ejercicio se incorpora al patrimonio.</p>
                 </div>
                 <div id="report-balance-badge"></div>
               </div>
@@ -775,11 +813,11 @@
               </p>
             </div>
             <div class="ml-auto flex flex-wrap gap-1.5 no-print">
-              <button data-fiscal-tab="purchases" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Compras</button>
-              <button data-fiscal-tab="customerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas contribuyentes</button>
-              <button data-fiscal-tab="largeTaxpayers" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Gran contribuyente</button>
-              <button data-fiscal-tab="expenses" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Planilla de gastos</button>
-              <button data-fiscal-tab="iva" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Liquidación IVA</button>
+              <button type="button" data-fiscal-tab="purchases" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Compras</button>
+              <button type="button" data-fiscal-tab="customerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas contribuyentes</button>
+              <button type="button" data-fiscal-tab="largeTaxpayers" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Gran contribuyente</button>
+              <button type="button" data-fiscal-tab="expenses" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Planilla de gastos</button>
+              <button type="button" data-fiscal-tab="iva" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Liquidación IVA</button>
             </div>
           </div>
         </div>
@@ -801,7 +839,7 @@
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">NIT / NRC</label><input id="purchase-registration" type="text" placeholder="Opcional" class="w-full bg-transparent text-xs font-mono outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Base gravada</label><input id="purchase-base" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito</label><input id="purchase-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
-                <div class="flex items-end"><button id="btn-add-purchase" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar compra</button></div>
+                <div class="flex items-end"><button type="button" id="btn-add-purchase" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar compra</button></div>
                 <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total (calculado)</label><input id="purchase-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
               </div>
             </div>
@@ -912,7 +950,7 @@
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Proveedor</label><input id="expense-provider" type="text" placeholder="Opcional" class="w-full bg-transparent text-xs outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Base gravada</label><input id="expense-base" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito</label><input id="expense-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
-                <div class="flex items-end"><button id="btn-add-expense" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar gasto</button></div>
+                <div class="flex items-end"><button type="button" id="btn-add-expense" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar gasto</button></div>
                 <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total (calculado)</label><input id="expense-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
               </div>
             </div>
@@ -1003,7 +1041,7 @@
           <p class="app-kicker !text-[10px] text-slate-600 mb-1">Inventario</p>
           <p class="text-[15px] font-semibold leading-tight">Reponer existencias</p>
         </div>
-        <button id="btn-restock-cancel" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar">
+        <button type="button" id="btn-restock-cancel" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar">
           <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
         </button>
       </div>
@@ -1016,8 +1054,76 @@
           <label for="restock-quantity" class="block text-[11px] font-semibold text-ink/55 mb-1">Cantidad a agregar</label>
           <input id="restock-quantity" type="number" min="1" step="1" placeholder="Ej. 12" class="w-full app-inset px-3 py-2 text-sm font-mono outline-none app-num">
         </div>
-        <button id="btn-restock-confirm" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark">Agregar al stock</button>
+        <button type="button" id="btn-restock-confirm" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark">Agregar al stock</button>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL DE NUEVO PRODUCTO -->
+  <div id="new-product-modal" class="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 hidden no-print">
+    <div class="bg-white rounded-2xl border border-line w-full max-w-md overflow-hidden">
+      <div class="bg-white text-ink px-5 py-4 flex items-center justify-between border-b border-line">
+        <div>
+          <p class="app-kicker !text-[10px] text-slate-600 mb-1">Inventario</p>
+          <p class="text-[15px] font-semibold leading-tight">Registrar nuevo producto</p>
+        </div>
+        <button type="button" id="btn-new-product-cancel" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+
+      <form id="new-product-form" class="p-5 space-y-3 text-xs">
+        <div class="grid grid-cols-2 gap-3">
+          <div class="app-inset p-2.5">
+            <label for="prod-code" class="block text-[10px] font-semibold text-ink/55 mb-1">Código *</label>
+            <input id="prod-code" type="text" required placeholder="Ej. TEC-005" class="w-full bg-transparent font-mono uppercase outline-none">
+          </div>
+          <div class="app-inset p-2.5">
+            <label for="prod-category" class="block text-[10px] font-semibold text-ink/55 mb-1">Categoría *</label>
+            <select id="prod-category" class="w-full bg-transparent outline-none">
+              <option value="Muebles">Muebles</option>
+              <option value="Línea Blanca">Línea Blanca</option>
+              <option value="Tecnología">Tecnología</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="app-inset p-2.5">
+          <label for="prod-name" class="block text-[10px] font-semibold text-ink/55 mb-1">Nombre del producto *</label>
+          <input id="prod-name" type="text" required placeholder="Ej. Licuadora Oster Pro 3 Velocidades" class="w-full bg-transparent outline-none">
+        </div>
+
+        <div class="app-inset p-2.5">
+          <label for="prod-description" class="block text-[10px] font-semibold text-ink/55 mb-1">Descripción</label>
+          <input id="prod-description" type="text" placeholder="Características principales..." class="w-full bg-transparent outline-none">
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="app-inset p-2.5">
+            <label for="prod-price" class="block text-[10px] font-semibold text-ink/55 mb-1">Precio neto (sin IVA) *</label>
+            <input id="prod-price" type="number" min="0.01" step="0.01" required placeholder="0.00" class="w-full bg-transparent font-mono outline-none app-num">
+          </div>
+          <div class="app-inset p-2.5">
+            <label for="prod-stock" class="block text-[10px] font-semibold text-ink/55 mb-1">Stock inicial *</label>
+            <input id="prod-stock" type="number" min="0" step="1" required placeholder="10" class="w-full bg-transparent font-mono outline-none app-num">
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div class="app-inset p-2.5">
+            <label for="prod-warranty" class="block text-[10px] font-semibold text-ink/55 mb-1">Garantía</label>
+            <input id="prod-warranty" type="text" placeholder="Ej. 1 año de fábrica" class="w-full bg-transparent outline-none">
+          </div>
+          <div class="app-inset p-2.5">
+            <label for="prod-image" class="block text-[10px] font-semibold text-ink/55 mb-1">URL o ruta de imagen</label>
+            <input id="prod-image" type="text" placeholder="img/products/nuevo.jpg" class="w-full bg-transparent font-mono outline-none">
+          </div>
+        </div>
+
+        <button type="submit" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark mt-2">
+          Guardar producto
+        </button>
+      </form>
     </div>
   </div>
 
@@ -1031,13 +1137,13 @@
           <p class="text-[15px] font-semibold leading-tight">Vista previa</p>
         </div>
         <div class="flex items-center gap-2">
-          <button id="btn-print-voucher" class="bg-ink text-white font-medium text-[13px] px-3.5 py-1.5 rounded-full flex items-center gap-1.5 hover:bg-brand-dark">
+          <button type="button" id="btn-print-voucher" class="bg-ink text-white font-medium text-[13px] px-3.5 py-1.5 rounded-full flex items-center gap-1.5 hover:bg-brand-dark">
             <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path>
             </svg>
             <span>Imprimir</span>
           </button>
-          <button id="btn-close-modal" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar vista previa">
+          <button type="button" id="btn-close-modal" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar vista previa">
             <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
               <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path>
             </svg>
@@ -1046,9 +1152,7 @@
       </div>
 
       <!-- Contenido Imprimible del Comprobante Fiscal -->
-      <div id="voucher-printable-content" class="p-6 overflow-y-auto flex-1 bg-white">
-        <!-- Rellenado dinámicamente por JS -->
-      </div>
+      <div id="voucher-printable-content" class="p-6 overflow-y-auto flex-1 bg-white"></div>
     </div>
   </div>
 
@@ -1059,7 +1163,6 @@
   </div>
 
   <!-- SCRIPT DE APLICACIÓN MODULAR ES6 -->
-  <script type="module" src="./js/app.js?v=fotos3"></script>
+  <script type="module" src="./js/app.js"></script>
 </body>
 </html>
-
