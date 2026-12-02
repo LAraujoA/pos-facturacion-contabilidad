@@ -1,6 +1,7 @@
 /**
- * Configuración de la API para el front.
- * Déjala vacía ('') para correr el POS solo con localStorage.
- * Si la API está en otra máquina, cambia la IP/puerto.
+ * Configuración dinámica de la API para el frontend.
+ * Toma el host actual automáticamente para funcionar tanto en localhost como en red local.
+ * Déjala en '' si deseas operar exclusivamente en modo localStorage.
  */
-window.PERLA_API_URL = 'http://localhost:3000';
+const apiHost = window.location.hostname || 'localhost';
+window.PERLA_API_URL = `http://${apiHost}:3000`;

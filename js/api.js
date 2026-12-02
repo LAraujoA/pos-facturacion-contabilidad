@@ -1,8 +1,8 @@
 /**
- * Cliente HTTP de la API mínima (Express + SQL Server).
- * El front sigue pudiendo caer al modo localStorage si la API no responde.
+ * Cliente HTTP de la API (Express + SQL Server).
+ * El frontend opera automáticamente en modo localStorage si la API no responde.
  */
-import { INITIAL_PRODUCTS } from './catalog.js?v=fotos';
+import { INITIAL_PRODUCTS } from './catalog.js';
 
 const BASE_URL = String(window.PERLA_API_URL || '').replace(/\/$/, '');
 
@@ -67,7 +67,7 @@ export function mapProductFromApi(row = {}) {
     cost: Number(row.CostoUnitario) || 0,
     stock: Number(row.Stock) || 0,
     icon: local?.icon || 'box',
-    image: local?.image || '',
+    image: row.ImagenUrl || local?.image || '',
     warranty: row.Garantia || local?.warranty || ''
   };
 }
