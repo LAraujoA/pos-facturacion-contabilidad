@@ -321,6 +321,8 @@ app.post('/api/ventas', async (req, res) => {
     request.output('NuevaVentaId', sql.BigInt);
     request.output('NumeroControl', sql.NVarChar(40));
 
+    await assertPeriodOpen(pool);
+
     const result = await request.execute('dbo.sp_RegistrarVenta');
 
     res.status(201).json({
@@ -391,6 +393,106 @@ app.get('/api/ventas/:id', async (req, res) => {
       `);
 
     res.json({ ok: true, data: { venta: venta.recordset[0], items: items.recordset } });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+async function assertPeriodOpen(pool) {
+  const result = await pool.request().query(`
+    SELECT 1 AS Cerrado
+    FROM dbo.CierresPeriodo
+    WHERE CAST(GETDATE() AS DATE) BETWEEN FechaDesde AND FechaHasta;
+  `);
+  if (result.recordset.length) {
+    const err = new Error('El período está cerrado. No se permiten movimientos con fecha dentro del período cerrado.');
+    err.status = 409;
+    throw err;
+  }
+}
+
+app.get('/api/cierres', async (_req, res) => {
+  try {
+    const pool = await getPool();
+    const result = await pool.request().query(`
+      SELECT FechaDesde, FechaHasta, CerradoEn
+      FROM dbo.CierresPeriodo;
+    `);
+    res.json({ ok: true, data: result.recordset });
+  } catch (err) {
+    sendError(res, err);
+  }
+});
+
+app.post('/api/cierres', async (req, res) => {
+  try {
+    const fechaDesde = String(req.body?.fechaDesde || '').slice(0, 10);
+    const fechaHasta = String(req.body?.fechaHasta || '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(fechaDesde) || !/^\d{4}-\d{2}-\d{2}$/.test(fechaHasta) || fechaDesde > fechaHasta) {
+      return res.status(400).json({ ok: false, message: 'El período de cierre no es válido.' });
+    }
+
+    const pool = await getPool();
+    const existing = await pool.request().query('SELECT FechaDesde, FechaHasta FROM dbo.CierresPeriodo WHERE Id = 1;');
+    if (existing.recordset.length) {
+      return res.status(409).json({
+        ok: false,
+        message: 'El período ya fue cerrado. El cierre se registra una sola vez.',
+        data: existing.recordset[0]
+      });
+    }
+
+    await pool.request()
+      .input('FechaDesde', sql.Date, fechaDesde)
+      .input('FechaHasta', sql.Date, fechaHasta)
+      .query(`
+        INSERT dbo.CierresPeriodo (Id, FechaDesde, FechaHasta)
+        VALUES (1, @FechaDesde, @FechaHasta);
+      `);
+
+    res.status(201).json({ ok: true, data: { fechaDesde, fechaHasta } });
+  } catch (err) {
+    if (err.number === 2627 || err.number === 2601) {
+      err.status = 409;
+      err.message = 'El período ya fue cerrado. El cierre se registra una sola vez.';
+    }
+    sendError(res, err);
+  }
+});
+
+app.post('/api/productos/:id/reabastecer', async (req, res) => {
+  try {
+    const productoId = Number(req.params.id);
+    const cantidad = Number(req.body?.cantidad);
+    if (!Number.isInteger(productoId) || productoId <= 0 || !Number.isInteger(cantidad) || cantidad <= 0) {
+      return res.status(400).json({ ok: false, message: 'Producto o cantidad inválidos.' });
+    }
+
+    const pool = await getPool();
+    await assertPeriodOpen(pool);
+
+    const updated = await pool.request()
+      .input('ProductoId', sql.Int, productoId)
+      .input('Cantidad', sql.Int, cantidad)
+      .query(`
+        UPDATE dbo.Productos
+           SET Stock = Stock + @Cantidad
+         WHERE ProductoId = @ProductoId AND Activo = 1;
+
+        IF @@ROWCOUNT = 0
+          THROW 50014, 'Producto no encontrado.', 1;
+
+        INSERT dbo.MovimientosInventario
+          (ProductoId, Tipo, Cantidad, CostoUnitario, StockPosterior, DocumentoRef)
+        SELECT p.ProductoId, 'COMPRA', @Cantidad, p.CostoUnitario, p.Stock,
+               CONCAT(N'RESTOCK-', p.Codigo)
+        FROM dbo.Productos p
+        WHERE p.ProductoId = @ProductoId;
+
+        SELECT ProductoId, Stock, CostoUnitario FROM dbo.Productos WHERE ProductoId = @ProductoId;
+      `);
+
+    res.status(201).json({ ok: true, data: updated.recordset[0] });
   } catch (err) {
     sendError(res, err);
   }

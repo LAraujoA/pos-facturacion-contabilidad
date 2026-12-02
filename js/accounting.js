@@ -181,13 +181,20 @@ function makeRow(account, debit = 0, credit = 0, customSubName = null) {
   };
 }
 
-function finalizeEntry({ entryNumber, timestamp, voucherNumber, docType, customerLabel, paymentMethod, glosa, rows }) {
+export function assertBalancedEntry(entry) {
+  const debitCents = Math.round(roundCurrency(entry?.totalDebit) * 100);
+  const creditCents = Math.round(roundCurrency(entry?.totalCredit) * 100);
+  if (Math.abs(debitCents - creditCents) >= 1) {
+    throw new Error('La partida no cuadra: el debe y el haber deben ser iguales (diferencia menor a $0.01).');
+  }
+  return entry;
+}
+
+function finalizeEntry({ entryNumber, timestamp, voucherNumber, docType, customerLabel, paymentMethod, glosa, rows, source }) {
   const cleanRows = rows.filter(r => r.debit > 0 || r.credit > 0);
   const totalDebit = roundCurrency(cleanRows.reduce((acc, r) => acc + r.debit, 0));
   const totalCredit = roundCurrency(cleanRows.reduce((acc, r) => acc + r.credit, 0));
-  const isBalanced = Math.abs(totalDebit - totalCredit) < 0.009;
-
-  return {
+  const entry = {
     id: `entry-${entryNumber}-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
     entryNumber,
     timestamp: timestamp || new Date().toISOString(),
@@ -198,9 +205,11 @@ function finalizeEntry({ entryNumber, timestamp, voucherNumber, docType, custome
     rows: cleanRows,
     totalDebit,
     totalCredit,
-    isBalanced,
+    isBalanced: true,
+    source: source || '',
     glosa
   };
+  return assertBalancedEntry(entry);
 }
 
 /**
@@ -226,6 +235,7 @@ export function createOpeningEntry({ cashAmount = 5000, bankAmount = 10000, prod
     docType: 'APERTURA',
     customerLabel: 'Comercial Perla de Oriente S.A. de C.V.',
     paymentMethod: 'cash',
+    source: 'apertura',
     rows,
     glosa: `Asiento de apertura del ejercicio fiscal: aporte inicial en efectivo ($${cashAmount.toFixed(2)}), bancos ($${bankAmount.toFixed(2)}) e inventario inicial valuado al costo ($${inventoryValue.toFixed(2)}).`
   });
@@ -282,6 +292,7 @@ export function createJournalEntry(sale, entryNumber) {
     docType,
     customerLabel,
     paymentMethod,
+    source: 'venta',
     rows,
     glosa
   });
@@ -307,6 +318,7 @@ export function createPurchaseJournalEntry(purchase, entryNumber) {
     docType: purchase.docType || 'CCF',
     customerLabel: purchase.supplier,
     paymentMethod: purchase.paymentMethod || 'cash',
+    source: purchase.source || 'compra',
     rows,
     glosa: `Compra de mercaderías ${isCredit ? 'al crédito' : 'al contado'} según ${purchase.docType} N° ${purchase.docNumber} de "${purchase.supplier}".`
   });
@@ -339,9 +351,39 @@ export function createExpenseJournalEntry(expense, entryNumber) {
     docType: 'GASTO',
     customerLabel: expense.provider || expense.category,
     paymentMethod: expense.paymentMethod || 'cash',
+    source: 'gasto',
     rows,
     glosa: `Registro de gasto de ${expense.category}: "${expense.description}"${isr10 > 0 ? ' (incluye retención ISR 10%)' : ''}.`
   });
+}
+
+/**
+ * Partida de reversión: invierte debe y haber sin borrar la partida original.
+ */
+export function createReversalEntry(original, entryNumber, reason) {
+  if (!original?.rows?.length) {
+    throw new Error('No hay una partida registrada para revertir.');
+  }
+
+  const rows = original.rows.map(row => ({
+    ...row,
+    debit: row.credit,
+    credit: row.debit
+  }));
+
+  const entry = finalizeEntry({
+    entryNumber,
+    timestamp: new Date().toISOString(),
+    voucherNumber: original.voucherNumber,
+    docType: 'REVERSION',
+    customerLabel: original.customerLabel,
+    paymentMethod: original.paymentMethod,
+    source: 'reversion',
+    rows,
+    glosa: `Reversión de la partida ${original.entryNumber}${original.voucherNumber ? ` (${original.voucherNumber})` : ''}. ${reason}`
+  });
+  entry.reversesEntryId = original.id;
+  return entry;
 }
 
 /**
@@ -361,6 +403,7 @@ export function createReceivablePaymentEntry({ voucherNumber, customerLabel, amo
     docType: 'COBRO',
     customerLabel,
     paymentMethod,
+    source: 'cobro',
     rows,
     glosa: `Abono recibido de "${customerLabel}" aplicado a factura al crédito N° ${voucherNumber}.`
   });
@@ -369,7 +412,7 @@ export function createReceivablePaymentEntry({ voucherNumber, customerLabel, amo
 /**
  * 6. ASIENTO DE CIERRE CONTABLE Y LIQUIDACIÓN MENSUAL DE IVA
  */
-export function createClosingEntry(journalEntries = [], entryNumber = 1) {
+export function createClosingEntry(journalEntries = [], entryNumber = 1, period = {}) {
   const accounts = generateTAccounts(journalEntries);
   const rows = [];
 
@@ -432,16 +475,66 @@ export function createClosingEntry(journalEntries = [], entryNumber = 1) {
     rows.push(makeRow(CHART_OF_ACCOUNTS.RETAINED_EARNINGS, Math.abs(utilidadNeta), 0, 'Pérdida Neta del Ejercicio'));
   }
 
-  return finalizeEntry({
+  const entry = finalizeEntry({
     entryNumber,
-    timestamp: new Date().toISOString(),
+    timestamp: period.end ? `${period.end}T23:59:59` : new Date().toISOString(),
     voucherNumber: 'CIERRE-PERIODO',
     docType: 'CIERRE',
     customerLabel: 'Cierre Contable y Fiscal',
     paymentMethod: 'cash',
+    source: 'cierre',
     rows,
     glosa: `Partida de cierre del período: liquidación de IVA mensual (F-07) y traslado de resultados a Patrimonio (${utilidadNeta >= 0 ? 'Utilidad' : 'Pérdida'} neta: $${Math.abs(utilidadNeta).toFixed(2)}).`
   });
+  entry.periodStart = period.start || '';
+  entry.periodEnd = period.end || '';
+  return entry;
+}
+
+/** Mes calendario de una fecha ISO (YYYY-MM-DD). */
+export function monthPeriod(isoDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return {
+    start: `${match[1]}-${match[2]}-01`,
+    end: `${match[1]}-${match[2]}-${String(lastDay).padStart(2, '0')}`
+  };
+}
+
+export function isDateInsidePeriods(dateValue, periods = []) {
+  const day = String(dateValue || '').slice(0, 10);
+  return periods.some(period => period?.start && period?.end && day >= period.start && day <= period.end);
+}
+
+/**
+ * Conserva compras, gastos, apertura, cierre y sus reversiones que SQL no devolvió.
+ * Las partidas de venta que sí vienen de la API se reemplazan por las del servidor.
+ */
+export function mergeJournalEntries(localEntries = [], remoteEntries = [], books = {}) {
+  const linkedIds = new Set();
+  [...(books.purchases || []), ...(books.expenses || [])].forEach(doc => {
+    if (doc.journalEntryId) linkedIds.add(doc.journalEntryId);
+    if (doc.reversalEntryId) linkedIds.add(doc.reversalEntryId);
+  });
+
+  const protectedDocTypes = new Set(['APERTURA', 'CIERRE', 'GASTO', 'REVERSION', 'COMPRA']);
+  const protectedSources = new Set(['compra', 'gasto', 'apertura', 'cierre', 'reversion', 'reabastecimiento']);
+  const remoteIds = new Set(remoteEntries.map(entry => entry.id));
+
+  const kept = localEntries.filter(entry => {
+    if (!entry || remoteIds.has(entry.id)) return false;
+    return linkedIds.has(entry.id)
+      || protectedDocTypes.has(entry.docType)
+      || protectedSources.has(entry.source);
+  });
+
+  return [...remoteEntries, ...kept].sort(
+    (a, b) => (Number(b.entryNumber) || 0) - (Number(a.entryNumber) || 0)
+  );
 }
 
 export function calculateLedgerTotals(journalEntries = []) {
@@ -633,8 +726,8 @@ export function generateF07Summary(sales = [], purchases = [], expenses = []) {
     }
   });
 
-  const creditoCompras = roundCurrency(purchases.reduce((acc, p) => acc + (Number(p.ivaCredito) || 0), 0));
-  const creditoGastos = roundCurrency(expenses.reduce((acc, e) => acc + (Number(e.ivaCredito) || 0), 0));
+  const creditoCompras = roundCurrency(purchases.filter(p => !p.voided).reduce((acc, p) => acc + (Number(p.ivaCredito) || 0), 0));
+  const creditoGastos = roundCurrency(expenses.filter(e => !e.voided).reduce((acc, e) => acc + (Number(e.ivaCredito) || 0), 0));
   const totalCreditoFiscal = roundCurrency(creditoCompras + creditoGastos);
 
   const totalVentasGravadas = roundCurrency(ventasConsumidorFinal + ventasContribuyentes);

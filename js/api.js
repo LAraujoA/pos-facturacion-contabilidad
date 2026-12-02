@@ -4,7 +4,7 @@
  */
 import { INITIAL_PRODUCTS } from './catalog.js';
 
-const BASE_URL = String(window.PERLA_API_URL || '').replace(/\/$/, '');
+const BASE_URL = String(globalThis.PERLA_API_URL || '').replace(/\/$/, '');
 
 export const api = {
   enabled: Boolean(BASE_URL),
@@ -161,8 +161,44 @@ api.createCustomer = async payload => {
   return data;
 };
 
+/**
+ * El POST /api/ventas responde { ok, ventaId, numeroControl }, sin envolver en data.
+ * Leer .data dejaba el resultado en undefined: el POS guardaba otra venta local
+ * y descontaba el inventario otra vez.
+ */
+export function saleResultFromPayload(payload = {}) {
+  const body = payload.data && payload.data.ventaId != null ? payload.data : payload;
+  const ventaId = body.ventaId;
+  const numeroControl = body.numeroControl;
+  if (ventaId == null || numeroControl == null || numeroControl === '') {
+    throw new Error('La API no devolvió ventaId y numeroControl.');
+  }
+  return { ventaId, numeroControl };
+}
+
 api.createSale = async payload => {
-  const { data } = await request('/api/ventas', {
+  const response = await request('/api/ventas', {
+    method: 'POST',
+    body: JSON.stringify(payload)
+  });
+  return saleResultFromPayload(response);
+};
+
+api.restockProduct = async (productoId, cantidad) => {
+  const { data } = await request(`/api/productos/${encodeURIComponent(productoId)}/reabastecer`, {
+    method: 'POST',
+    body: JSON.stringify({ cantidad })
+  });
+  return data;
+};
+
+api.getClosures = async () => {
+  const { data } = await request('/api/cierres');
+  return data || [];
+};
+
+api.closePeriod = async payload => {
+  const { data } = await request('/api/cierres', {
     method: 'POST',
     body: JSON.stringify(payload)
   });

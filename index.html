@@ -872,10 +872,11 @@
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Proveedor</label><input id="purchase-supplier" type="text" placeholder="Nombre del proveedor" class="w-full bg-transparent text-xs outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Tipo de documento</label><select id="purchase-doctype" class="w-full bg-transparent text-xs outline-none"><option value="CCF">Crédito fiscal</option><option value="FAC">Factura</option></select></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Condición de pago</label><select id="purchase-payment" class="w-full bg-transparent text-xs outline-none"><option value="cash">Contado (Caja)</option><option value="credit">Crédito (Proveedores)</option></select></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Número de documento</label><input id="purchase-docnumber" type="text" placeholder="Ej. 001-021-45" class="w-full bg-transparent text-xs font-mono outline-none"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">NIT / NRC</label><input id="purchase-registration" type="text" placeholder="Opcional" class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Número de documento *</label><input id="purchase-docnumber" type="text" placeholder="Ej. 001-021-45" required class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">NRC *</label><input id="purchase-nrc" type="text" inputmode="numeric" placeholder="1 a 8 dígitos" required class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">NIT o DUI *</label><input id="purchase-nit" type="text" inputmode="numeric" placeholder="NIT 14 o DUI 9" required class="w-full bg-transparent text-xs font-mono outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Base gravada</label><input id="purchase-base" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito (13%)</label><input id="purchase-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito 13% (calculado)</label><input id="purchase-iva" type="number" min="0" step="0.01" placeholder="0.00" readonly tabindex="-1" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
                 <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total compra (calculado)</label><input id="purchase-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
                 <div class="flex items-end"><button type="button" id="btn-add-purchase" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar compra</button></div>
               </div>
@@ -1147,7 +1148,7 @@
 
   <!-- MODAL DE REPOSICIÓN DE INVENTARIO -->
   <div id="restock-modal" class="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 hidden no-print">
-    <div class="bg-white rounded-2xl border border-line w-full max-w-sm overflow-hidden">
+    <div class="bg-white rounded-2xl border border-line w-full max-w-md overflow-hidden">
       <div class="bg-white text-ink px-5 py-4 flex items-center justify-between border-b border-line">
         <div>
           <p class="app-kicker !text-[10px] text-slate-600 mb-1">Inventario</p>
@@ -1166,7 +1167,26 @@
           <label for="restock-quantity" class="block text-[11px] font-semibold text-ink/55 mb-1">Cantidad a agregar</label>
           <input id="restock-quantity" type="number" min="1" step="1" placeholder="Ej. 12" class="w-full app-inset px-3 py-2 text-sm font-mono outline-none app-num">
         </div>
-        <button type="button" id="btn-restock-confirm" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark">Agregar al stock</button>
+        <div>
+          <label for="restock-supplier" class="block text-[11px] font-semibold text-ink/55 mb-1">Proveedor</label>
+          <input id="restock-supplier" type="text" placeholder="Nombre del proveedor" class="w-full app-inset px-3 py-2 text-sm outline-none">
+        </div>
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          <div>
+            <label for="restock-docnumber" class="block text-[11px] font-semibold text-ink/55 mb-1">N° documento</label>
+            <input id="restock-docnumber" type="text" placeholder="001-021-45" class="w-full app-inset px-3 py-2 text-sm font-mono outline-none">
+          </div>
+          <div>
+            <label for="restock-nrc" class="block text-[11px] font-semibold text-ink/55 mb-1">NRC</label>
+            <input id="restock-nrc" type="text" inputmode="numeric" placeholder="1 a 8 dígitos" class="w-full app-inset px-3 py-2 text-sm font-mono outline-none">
+          </div>
+        </div>
+        <div>
+          <label for="restock-nit" class="block text-[11px] font-semibold text-ink/55 mb-1">NIT o DUI</label>
+          <input id="restock-nit" type="text" inputmode="numeric" placeholder="NIT 14 o DUI 9" class="w-full app-inset px-3 py-2 text-sm font-mono outline-none">
+        </div>
+        <p id="restock-preview" class="text-[11px] text-ink/60">La compra se calcula al costo, con IVA del 13%.</p>
+        <button type="button" id="btn-restock-confirm" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark">Registrar compra y stock</button>
       </div>
     </div>
   </div>

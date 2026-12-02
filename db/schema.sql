@@ -21,6 +21,7 @@ DROP PROCEDURE IF EXISTS dbo.sp_RegistrarVenta;
 GO
 
 DROP TABLE IF EXISTS
+    dbo.CierresPeriodo,
     dbo.MovimientosInventario,
     dbo.VentaDetalles,
     dbo.AsientoLineas,
@@ -258,10 +259,11 @@ CREATE TABLE dbo.AsientosContables
     Glosa         NVARCHAR(500) NOT NULL,
     TotalDebe     DECIMAL(18,2) NOT NULL,
     TotalHaber    DECIMAL(18,2) NOT NULL,
-    Cuadrado      AS (CONVERT(BIT, CASE WHEN ABS(TotalDebe - TotalHaber) < 0.009 THEN 1 ELSE 0 END)) PERSISTED,
+    Cuadrado      AS (CONVERT(BIT, CASE WHEN ABS(TotalDebe - TotalHaber) < 0.01 THEN 1 ELSE 0 END)) PERSISTED,
     CONSTRAINT PK_Asientos PRIMARY KEY (AsientoId),
     CONSTRAINT UQ_Asientos_Numero UNIQUE (NumeroAsiento),
-    CONSTRAINT FK_Asientos_Venta FOREIGN KEY (VentaId) REFERENCES dbo.Ventas(VentaId)
+    CONSTRAINT FK_Asientos_Venta FOREIGN KEY (VentaId) REFERENCES dbo.Ventas(VentaId),
+    CONSTRAINT CK_Asientos_Cuadrado CHECK (ABS(TotalDebe - TotalHaber) < 0.01)
 );
 GO
 
@@ -279,6 +281,60 @@ CREATE TABLE dbo.AsientoLineas
     CONSTRAINT FK_AL_Asiento FOREIGN KEY (AsientoId) REFERENCES dbo.AsientosContables(AsientoId) ON DELETE CASCADE,
     CONSTRAINT FK_AL_Cuenta FOREIGN KEY (CuentaCodigo, SubCodigo) REFERENCES dbo.CuentasContables(Codigo, SubCodigo),
     CONSTRAINT CK_AL_Monto CHECK (Debe >= 0 AND Haber >= 0 AND NOT (Debe > 0 AND Haber > 0))
+);
+GO
+
+/* Rechaza partidas descuadradas (diferencia de $0.01 o más) aunque el encabezado venga manipulado. */
+CREATE TRIGGER dbo.tr_AsientoLineas_Cuadre
+ON dbo.AsientoLineas
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF EXISTS (
+        SELECT 1
+        FROM (
+            SELECT AsientoId FROM inserted
+            UNION
+            SELECT AsientoId FROM deleted
+        ) touched
+        JOIN dbo.AsientosContables a ON a.AsientoId = touched.AsientoId
+        CROSS APPLY (
+            SELECT ISNULL(SUM(Debe), 0) AS Debe, ISNULL(SUM(Haber), 0) AS Haber
+            FROM dbo.AsientoLineas
+            WHERE AsientoId = a.AsientoId
+        ) s
+        WHERE ABS(s.Debe - s.Haber) >= 0.01
+           OR ABS(a.TotalDebe - s.Debe) >= 0.01
+           OR ABS(a.TotalHaber - s.Haber) >= 0.01
+    )
+    BEGIN
+        THROW 50012, 'La partida no cuadra: la diferencia entre debe y haber es de $0.01 o más.', 1;
+    END
+END;
+GO
+
+/* Las partidas registradas no se borran: se anulan con una partida de reversión. */
+CREATE TRIGGER dbo.tr_Asientos_NoEliminar
+ON dbo.AsientosContables
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    THROW 50013, 'No se pueden eliminar partidas ya registradas. Registre una partida de reversión.', 1;
+END;
+GO
+
+/* Un solo cierre. FechaDesde/FechaHasta delimitan el período que queda bloqueado. */
+CREATE TABLE dbo.CierresPeriodo
+(
+    Id          INT NOT NULL CONSTRAINT PK_CierresPeriodo PRIMARY KEY,
+    FechaDesde  DATE NOT NULL,
+    FechaHasta  DATE NOT NULL,
+    CerradoEn   DATETIME2 NOT NULL CONSTRAINT DF_Cierres_Fecha DEFAULT SYSUTCDATETIME(),
+    CONSTRAINT CK_Cierres_Unico CHECK (Id = 1),
+    CONSTRAINT CK_Cierres_Rango CHECK (FechaDesde <= FechaHasta)
 );
 GO
 
@@ -337,6 +393,13 @@ BEGIN
         IF @EsGran IS NULL
             THROW 50003, 'Cliente no existe.', 1;
 
+        IF EXISTS (
+            SELECT 1
+            FROM dbo.CierresPeriodo
+            WHERE CAST(GETDATE() AS DATE) BETWEEN FechaDesde AND FechaHasta
+        )
+            THROW 50011, 'El período está cerrado. No se permiten movimientos con fecha dentro del período cerrado.', 1;
+
         /* Stock */
         IF EXISTS (
             SELECT 1
@@ -361,20 +424,54 @@ BEGIN
 
         DECLARE @Correlativo BIGINT = (SELECT Valor FROM @Corr);
 
-        /* Totales (mismo criterio que el JS: redondeo por línea) */
-        DECLARE @Base DECIMAL(18,2) =
-            (SELECT ISNULL(SUM(ROUND(p.PrecioBase * i.Cantidad, 2)), 0)
-             FROM @Items i JOIN dbo.Productos p ON p.ProductoId = i.ProductoId);
+        /* Totales por línea.
+           Tipo 01 (consumidor final): PrecioBase es el precio al público con IVA incluido.
+           La base se obtiene dividiendo entre 1.13 y el débito fiscal es la diferencia.
+           Tipo 03 (CCF): PrecioBase es la base gravada y el IVA se suma. */
+        DECLARE @Det TABLE
+        (
+            ProductoId     INT NOT NULL,
+            Cantidad       INT NOT NULL,
+            PrecioUnitario DECIMAL(18,2) NOT NULL,
+            CostoUnitario  DECIMAL(18,2) NOT NULL,
+            LineBase       DECIMAL(18,2) NOT NULL,
+            LineIva        DECIMAL(18,2) NOT NULL,
+            LineTotal      DECIMAL(18,2) NOT NULL
+        );
 
-        DECLARE @Iva DECIMAL(18,2) = ROUND(@Base * @TasaIva, 2);
+        INSERT @Det (ProductoId, Cantidad, PrecioUnitario, CostoUnitario, LineBase, LineIva, LineTotal)
+        SELECT
+            p.ProductoId,
+            i.Cantidad,
+            p.PrecioBase,
+            p.CostoUnitario,
+            CASE
+                WHEN @TipoDte = '01' THEN ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) / (1 + @TasaIva), 2)
+                ELSE ROUND(p.PrecioBase * i.Cantidad, 2)
+            END,
+            CASE
+                WHEN @TipoDte = '01' THEN
+                    ROUND(p.PrecioBase * i.Cantidad, 2)
+                    - ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) / (1 + @TasaIva), 2)
+                ELSE ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) * @TasaIva, 2)
+            END,
+            CASE
+                WHEN @TipoDte = '01' THEN ROUND(p.PrecioBase * i.Cantidad, 2)
+                ELSE ROUND(p.PrecioBase * i.Cantidad, 2)
+                     + ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) * @TasaIva, 2)
+            END
+        FROM @Items i
+        JOIN dbo.Productos p ON p.ProductoId = i.ProductoId;
+
+        DECLARE @Base DECIMAL(18,2) = (SELECT ISNULL(SUM(LineBase), 0) FROM @Det);
+        DECLARE @Iva DECIMAL(18,2) = (SELECT ISNULL(SUM(LineIva), 0) FROM @Det);
         DECLARE @Retencion DECIMAL(18,2) =
             CASE WHEN @TipoDte = '03' AND @EsGran = 1 AND @Base >= @BaseMin
                  THEN ROUND(@Base * @TasaRet, 2) ELSE 0 END;
         DECLARE @Subtotal DECIMAL(18,2) = @Base + @Iva;
         DECLARE @Total DECIMAL(18,2) = @Subtotal - @Retencion;
         DECLARE @CostoTotal DECIMAL(18,2) =
-            (SELECT ISNULL(SUM(ROUND(p.CostoUnitario * i.Cantidad, 2)), 0)
-             FROM @Items i JOIN dbo.Productos p ON p.ProductoId = i.ProductoId);
+            (SELECT ISNULL(SUM(ROUND(CostoUnitario * Cantidad, 2)), 0) FROM @Det);
 
         /* Venta */
         INSERT dbo.Ventas
@@ -392,11 +489,8 @@ BEGIN
         /* Detalle con snapshot de precio y costo */
         INSERT dbo.VentaDetalles
             (VentaId, ProductoId, Cantidad, PrecioUnitario, CostoUnitario, LineBase, LineIva, LineTotal)
-        SELECT @NuevaVentaId, p.ProductoId, i.Cantidad, p.PrecioBase, p.CostoUnitario,
-               ROUND(p.PrecioBase * i.Cantidad, 2),
-               ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) * @TasaIva, 2),
-               ROUND(p.PrecioBase * i.Cantidad, 2) + ROUND(ROUND(p.PrecioBase * i.Cantidad, 2) * @TasaIva, 2)
-        FROM @Items i JOIN dbo.Productos p ON p.ProductoId = i.ProductoId;
+        SELECT @NuevaVentaId, ProductoId, Cantidad, PrecioUnitario, CostoUnitario, LineBase, LineIva, LineTotal
+        FROM @Det;
 
         /* Descuento de stock + movimiento */
         UPDATE p
@@ -439,8 +533,11 @@ BEGIN
             (5, '6101', '610101', @CostoTotal, 0),
             (6, '1201', '120101', 0, @CostoTotal);
 
-        DECLARE @DebeSum DECIMAL(18,2) = (SELECT SUM(Debe) FROM @Lineas);
-        DECLARE @HaberSum DECIMAL(18,2) = (SELECT SUM(Haber) FROM @Lineas);
+        DECLARE @DebeSum DECIMAL(18,2) = (SELECT ISNULL(SUM(Debe), 0) FROM @Lineas);
+        DECLARE @HaberSum DECIMAL(18,2) = (SELECT ISNULL(SUM(Haber), 0) FROM @Lineas);
+
+        IF ABS(@DebeSum - @HaberSum) >= 0.01
+            THROW 50012, 'La partida no cuadra: la diferencia entre debe y haber es de $0.01 o más.', 1;
 
         DECLARE @Glosa NVARCHAR(500) =
             CONCAT(N'Venta ', @NumeroControl, N' según ',

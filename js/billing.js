@@ -44,22 +44,54 @@ export function isValidNrc(value) {
   return d.length >= 1 && d.length <= 8;
 }
 
+/** Número de documento de compra: obligatorio, con dígitos y separadores (ej. 001-021-45). */
+export function isValidDocumentNumber(value) {
+  const text = String(value || '').trim();
+  return /^[A-Za-z0-9][A-Za-z0-9\-/]{2,29}$/.test(text) && /\d/.test(text);
+}
+
+/**
+ * Parte un precio que ya trae IVA incluido.
+ * Base = precio / 1.13; débito fiscal = precio − base.
+ */
+export function splitPriceIncludingIva(grossAmount) {
+  const total = roundCurrency(grossAmount);
+  const base = roundCurrency(total / (1 + TAX_CONFIG.IVA_RATE));
+  const iva = roundCurrency(total - base);
+  return { base, iva, total };
+}
+
 /**
  * Calcula totales fiscales del carrito.
- * En CCF y Facturas salvadoreñas:
- * - Base Gravada = Suma de (precio unitario neto * cantidad)
- * - IVA (13%) = Base Gravada * 0.13
- * - Retención 1% = Base Gravada * 0.01 (Aplica sólo si Base >= $100 y cliente es Gran Contribuyente)
- * - Total a Pagar = Base Gravada + IVA - Retención
+ * Crédito fiscal: el precio de catálogo es base gravada y el IVA se suma.
+ * Consumidor final (priceIncludesIva): el precio al público ya incluye IVA
+ * y se divide entre 1.13 para obtener la base y el débito fiscal.
+ * Retención 1% = Base Gravada * 0.01 (sólo si Base >= $100 y el cliente es gran contribuyente).
+ * Total a pagar = base + IVA − retención.
  */
-export function calculateInvoiceTotals(items, applyRetention = false) {
+export function calculateInvoiceTotals(items, applyRetention = false, options = {}) {
+  const priceIncludesIva = Boolean(options.priceIncludesIva);
   let baseGravada = 0;
+  let ivaFromLines = 0;
 
   const itemDetails = items.map(item => {
-    const lineBase = roundCurrency(item.price * item.quantity);
-    const lineIva = roundCurrency(lineBase * TAX_CONFIG.IVA_RATE);
-    const lineTotal = roundCurrency(lineBase + lineIva);
+    let lineBase;
+    let lineIva;
+    let lineTotal;
+
+    if (priceIncludesIva) {
+      const split = splitPriceIncludingIva(item.price * item.quantity);
+      lineBase = split.base;
+      lineIva = split.iva;
+      lineTotal = split.total;
+    } else {
+      lineBase = roundCurrency(item.price * item.quantity);
+      lineIva = roundCurrency(lineBase * TAX_CONFIG.IVA_RATE);
+      lineTotal = roundCurrency(lineBase + lineIva);
+    }
+
     baseGravada = roundCurrency(baseGravada + lineBase);
+    ivaFromLines = roundCurrency(ivaFromLines + lineIva);
 
     return {
       ...item,
@@ -69,7 +101,7 @@ export function calculateInvoiceTotals(items, applyRetention = false) {
     };
   });
 
-  const ivaDebito = roundCurrency(baseGravada * TAX_CONFIG.IVA_RATE);
+  const ivaDebito = priceIncludesIva ? ivaFromLines : roundCurrency(baseGravada * TAX_CONFIG.IVA_RATE);
   const subtotalConIva = roundCurrency(baseGravada + ivaDebito);
 
   const retentionEligible = applyRetention && baseGravada >= TAX_CONFIG.MIN_RETENTION_BASE;

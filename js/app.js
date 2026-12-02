@@ -11,6 +11,9 @@ import {
   generateVoucherNumber,
   generateDTEUUID,
   validateCustomerData,
+  isValidDocumentNumber,
+  isValidNrc,
+  isValidNit,
   numberToWords,
   roundCurrency
 } from './billing.js';
@@ -19,6 +22,7 @@ import {
   createJournalEntry,
   createPurchaseJournalEntry,
   createExpenseJournalEntry,
+  createReversalEntry,
   createReceivablePaymentEntry,
   createClosingEntry,
   calculateLedgerTotals,
@@ -26,7 +30,10 @@ import {
   generateTrialBalance,
   generateIncomeStatement,
   generateBalanceSheet,
-  generateF07Summary
+  generateF07Summary,
+  monthPeriod,
+  mergeJournalEntries,
+  assertBalancedEntry
 } from './accounting.js';
 import { api } from './api.js';
 
@@ -38,7 +45,8 @@ const STORAGE_KEYS = {
   SEQUENCE_CCF: 'perla_oriente_seq_ccf_v1',
   SEQUENCE_YEAR: 'perla_oriente_seq_year_v1',
   PURCHASES: 'perla_oriente_purchases_v1',
-  EXPENSES: 'perla_oriente_expenses_v1'
+  EXPENSES: 'perla_oriente_expenses_v1',
+  CLOSED_PERIODS: 'perla_oriente_closed_periods_v1'
 };
 
 function escapeHtml(str = '') {
@@ -52,6 +60,45 @@ function escapeHtml(str = '') {
 
 const sameId = (a, b) => String(a) === String(b);
 const todayISO = () => new Date().toLocaleDateString('en-CA');
+
+function closedPeriodRecords() {
+  const fromJournal = state.journalEntries
+    .filter(entry => entry.docType === 'CIERRE' && !entry.reversed && entry.periodStart && entry.periodEnd)
+    .map(entry => ({ start: entry.periodStart, end: entry.periodEnd }));
+  return [...state.closedPeriods, ...fromJournal];
+}
+
+function isMovementBlocked(dateValue) {
+  const day = String(dateValue || todayISO()).slice(0, 10);
+  return closedPeriodRecords().some(period => day >= period.start && day <= period.end);
+}
+
+function rememberClosedPeriod(period) {
+  if (!period?.start || !period?.end) return;
+  const exists = state.closedPeriods.some(item => item.start === period.start && item.end === period.end);
+  if (exists) return;
+  state.closedPeriods.push({ start: period.start, end: period.end });
+  state.saveClosedPeriods();
+}
+
+function closeAlreadyRecorded() {
+  return state.closedPeriods.length > 0
+    || state.journalEntries.some(entry => entry.docType === 'CIERRE' && !entry.reversed);
+}
+
+function appendJournalEntry(entry) {
+  assertBalancedEntry(entry);
+  state.journalEntries.unshift(entry);
+  state.saveJournal();
+}
+
+function isBlockingApiError(error) {
+  return /período está cerrado|partida no cuadra|ya fue cerrado/i.test(String(error?.message || ''));
+}
+
+function consumerPriceIncludesIva() {
+  return state.docType !== 'CCF';
+}
 
 class AppState {
   constructor() {
@@ -81,6 +128,7 @@ class AppState {
     this.journalEntries = this.loadJournal();
     this.purchases = this.loadPurchases();
     this.expenses = this.loadExpenses();
+    this.closedPeriods = this.loadClosedPeriods();
 
     const currentYear = new Date().getFullYear();
     const storedYear = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_YEAR));
@@ -171,6 +219,20 @@ class AppState {
     localStorage.setItem(STORAGE_KEYS.EXPENSES, JSON.stringify(this.expenses));
   }
 
+  loadClosedPeriods() {
+    try {
+      const data = localStorage.getItem(STORAGE_KEYS.CLOSED_PERIODS);
+      const parsed = data ? JSON.parse(data) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveClosedPeriods() {
+    localStorage.setItem(STORAGE_KEYS.CLOSED_PERIODS, JSON.stringify(this.closedPeriods));
+  }
+
   saveSequences() {
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_FAC, this.seqFac);
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, this.seqCcf);
@@ -215,9 +277,25 @@ async function syncFromApi({ silent = false } = {}) {
       api.getJournal()
     ]);
 
+    let closures = [];
+    try {
+      closures = await api.getClosures();
+    } catch {
+      closures = [];
+    }
+    closures.forEach(closure => {
+      rememberClosedPeriod({
+        start: String(closure.FechaDesde || closure.fechaDesde || '').slice(0, 10),
+        end: String(closure.FechaHasta || closure.fechaHasta || '').slice(0, 10)
+      });
+    });
+
     state.products = products;
     state.sales = sales;
-    state.journalEntries = journalEntries;
+    state.journalEntries = mergeJournalEntries(state.journalEntries, journalEntries, {
+      purchases: state.purchases,
+      expenses: state.expenses
+    });
     state.saveProducts();
     state.saveSales();
     state.saveJournal();
@@ -329,11 +407,11 @@ function initDelegatedActions() {
       case 'open-restock':
         openRestockModal(id);
         break;
-      case 'delete-purchase':
-        deletePurchase(id);
+      case 'void-purchase':
+        voidPurchase(id);
         break;
-      case 'delete-expense':
-        deleteExpense(id);
+      case 'void-expense':
+        voidExpense(id);
         break;
     }
   });
@@ -406,24 +484,41 @@ function initFiscalTabs() {
   });
 }
 
-function setupAmountAutoCalc(baseId, ivaId, totalId) {
+function setupCalculatedTax(baseId, ivaId, totalId, { lockIva = false } = {}) {
   const baseEl = document.getElementById(baseId);
   const ivaEl = document.getElementById(ivaId);
   const totalEl = document.getElementById(totalId);
   if (!baseEl || !ivaEl || !totalEl) return;
 
-  baseEl.addEventListener('input', () => {
-    const base = Number(baseEl.value) || 0;
+  const refresh = () => {
+    const base = roundCurrency(Number(baseEl.value) || 0);
     const iva = roundCurrency(base * TAX_CONFIG.IVA_RATE);
-    ivaEl.value = iva.toFixed(2);
-    totalEl.value = roundCurrency(base + iva).toFixed(2);
-  });
+    ivaEl.value = base > 0 ? iva.toFixed(2) : '';
+    totalEl.value = base > 0 ? roundCurrency(base + iva).toFixed(2) : '';
+  };
 
-  ivaEl.addEventListener('input', () => {
-    const base = Number(baseEl.value) || 0;
-    const iva = Number(ivaEl.value) || 0;
-    totalEl.value = roundCurrency(base + iva).toFixed(2);
-  });
+  if (lockIva) ivaEl.readOnly = true;
+  baseEl.addEventListener('input', refresh);
+  if (!lockIva) {
+    ivaEl.addEventListener('input', () => {
+      const base = Number(baseEl.value) || 0;
+      const iva = Number(ivaEl.value) || 0;
+      totalEl.value = roundCurrency(base + iva).toFixed(2);
+    });
+  }
+}
+
+function purchaseIdentityError(docNumber, nrc, nit) {
+  if (!isValidDocumentNumber(docNumber)) {
+    return 'El número de documento es obligatorio y debe tener un formato válido (ej. 001-021-45).';
+  }
+  if (!isValidNrc(nrc)) {
+    return 'El NRC es obligatorio y debe tener de 1 a 8 dígitos.';
+  }
+  if (!isValidNit(nit)) {
+    return 'El NIT o DUI es obligatorio. El NIT tiene 14 dígitos y el DUI 9 con verificador válido.';
+  }
+  return '';
 }
 
 function initManualEntryForms() {
@@ -432,45 +527,61 @@ function initManualEntryForms() {
   if (pDate && !pDate.value) pDate.value = todayISO();
   if (eDate && !eDate.value) eDate.value = todayISO();
 
-  setupAmountAutoCalc('purchase-base', 'purchase-iva', 'purchase-total');
-  setupAmountAutoCalc('expense-base', 'expense-iva', 'expense-total');
+  setupCalculatedTax('purchase-base', 'purchase-iva', 'purchase-total', { lockIva: true });
+  setupCalculatedTax('expense-base', 'expense-iva', 'expense-total');
 
   const addPurchaseBtn = document.getElementById('btn-add-purchase');
   if (addPurchaseBtn) {
     addPurchaseBtn.addEventListener('click', () => {
       const get = id => document.getElementById(id);
       const supplier = get('purchase-supplier')?.value.trim() || '';
-      const base = Number(get('purchase-base')?.value) || 0;
-      const iva = Number(get('purchase-iva')?.value) || 0;
+      const base = roundCurrency(Number(get('purchase-base')?.value) || 0);
+      const iva = roundCurrency(base * TAX_CONFIG.IVA_RATE);
       const paymentMethod = get('purchase-payment')?.value || 'cash';
+      const date = get('purchase-date')?.value || todayISO();
+      const docNumber = get('purchase-docnumber')?.value.trim() || '';
+      const nrc = get('purchase-nrc')?.value.trim() || '';
+      const nit = get('purchase-nit')?.value.trim() || '';
 
+      if (isMovementBlocked(date)) {
+        return showToast('Esa fecha pertenece a un período cerrado. La compra no se registró.', 'error');
+      }
       if (!supplier) return showToast('Ingresa el nombre del proveedor.', 'warning');
+      const identityError = purchaseIdentityError(docNumber, nrc, nit);
+      if (identityError) return showToast(identityError, 'warning');
       if (base <= 0) return showToast('La base gravada debe ser mayor a 0.', 'warning');
 
       const purchase = {
         id: `compra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        date: get('purchase-date')?.value || todayISO(),
+        date,
         supplier,
         docType: get('purchase-doctype')?.value || 'CCF',
         paymentMethod,
-        docNumber: get('purchase-docnumber')?.value.trim() || '—',
-        registration: get('purchase-registration')?.value.trim() || '',
-        baseGravada: roundCurrency(base),
-        ivaCredito: roundCurrency(iva),
-        total: roundCurrency(base + iva)
+        docNumber,
+        nrc: nrc.replace(/\D/g, ''),
+        nit: nit.replace(/\D/g, ''),
+        baseGravada: base,
+        ivaCredito: iva,
+        total: roundCurrency(base + iva),
+        voided: false
       };
 
-      const entry = createPurchaseJournalEntry(purchase, state.nextEntryNumber());
-      purchase.journalEntryId = entry.id;
-
-      state.purchases.unshift(purchase);
-      state.journalEntries.unshift(entry);
-      state.savePurchases();
-      state.saveJournal();
+      try {
+        const entry = createPurchaseJournalEntry(purchase, state.nextEntryNumber());
+        purchase.journalEntryId = entry.id;
+        state.purchases.unshift(purchase);
+        state.savePurchases();
+        appendJournalEntry(entry);
+      } catch (error) {
+        state.purchases = state.purchases.filter(item => item.id !== purchase.id);
+        state.savePurchases();
+        return showToast(error.message, 'error');
+      }
 
       get('purchase-supplier').value = '';
       get('purchase-docnumber').value = '';
-      get('purchase-registration').value = '';
+      get('purchase-nrc').value = '';
+      get('purchase-nit').value = '';
       get('purchase-base').value = '';
       get('purchase-iva').value = '';
       get('purchase-total').value = '';
@@ -490,12 +601,16 @@ function initManualEntryForms() {
       const applyIsr = Boolean(get('expense-isr-switch')?.checked);
       const isrRetention = applyIsr ? roundCurrency(base * 0.10) : 0;
 
+      const date = get('expense-date')?.value || todayISO();
+      if (isMovementBlocked(date)) {
+        return showToast('Esa fecha pertenece a un período cerrado. El gasto no se registró.', 'error');
+      }
       if (!description) return showToast('Describe el gasto.', 'warning');
       if (base <= 0) return showToast('La base gravada debe ser mayor a 0.', 'warning');
 
       const expense = {
         id: `gasto-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        date: get('expense-date')?.value || todayISO(),
+        date,
         category: get('expense-category')?.value || 'Administración',
         paymentMethod: get('expense-payment')?.value || 'cash',
         description,
@@ -503,16 +618,21 @@ function initManualEntryForms() {
         baseGravada: roundCurrency(base),
         ivaCredito: roundCurrency(iva),
         isrRetention,
-        total: roundCurrency(base + iva)
+        total: roundCurrency(base + iva),
+        voided: false
       };
 
-      const entry = createExpenseJournalEntry(expense, state.nextEntryNumber());
-      expense.journalEntryId = entry.id;
-
-      state.expenses.unshift(expense);
-      state.journalEntries.unshift(entry);
-      state.saveExpenses();
-      state.saveJournal();
+      try {
+        const entry = createExpenseJournalEntry(expense, state.nextEntryNumber());
+        expense.journalEntryId = entry.id;
+        state.expenses.unshift(expense);
+        state.saveExpenses();
+        appendJournalEntry(entry);
+      } catch (error) {
+        state.expenses = state.expenses.filter(item => item.id !== expense.id);
+        state.saveExpenses();
+        return showToast(error.message, 'error');
+      }
 
       get('expense-description').value = '';
       get('expense-provider').value = '';
@@ -552,42 +672,65 @@ function initAccountingCycleModals() {
 
   form?.addEventListener('submit', e => {
     e.preventDefault();
+    const date = todayISO();
+    if (isMovementBlocked(date)) {
+      return showToast('El período está cerrado. No se puede registrar la apertura en esa fecha.', 'error');
+    }
     if (state.journalEntries.some(entry => entry.docType === 'APERTURA')) {
       return showToast('Ya existe un asiento de apertura registrado.', 'warning');
     }
     const cashAmount = Number(document.getElementById('opening-cash')?.value) || 0;
     const bankAmount = Number(document.getElementById('opening-bank')?.value) || 0;
-    const openingEntry = createOpeningEntry({
-      cashAmount,
-      bankAmount,
-      products: state.products,
-      entryNumber: state.nextEntryNumber(),
-      date: todayISO()
-    });
-
-    state.journalEntries.push(openingEntry);
-    state.journalEntries.sort((a, b) => b.entryNumber - a.entryNumber);
-    state.saveJournal();
+    try {
+      const openingEntry = createOpeningEntry({
+        cashAmount,
+        bankAmount,
+        products: state.products,
+        entryNumber: state.nextEntryNumber(),
+        date
+      });
+      appendJournalEntry(openingEntry);
+    } catch (error) {
+      return showToast(error.message, 'error');
+    }
     modal.classList.add('hidden');
     renderAll();
     showToast('Asiento de apertura registrado en Libro Diario.', 'success');
   });
 
-  closingBtn?.addEventListener('click', () => {
+  closingBtn?.addEventListener('click', async () => {
+    if (closeAlreadyRecorded()) {
+      return showToast('El período ya fue cerrado. El cierre se registra una sola vez.', 'warning');
+    }
     if (state.journalEntries.length === 0) {
       return showToast('No hay movimientos contables para cerrar.', 'warning');
     }
-    if (!confirm('¿Generar la partida de cierre del período y liquidación mensual de IVA?')) return;
+    const period = monthPeriod(todayISO());
+    if (!period) return showToast('No se pudo determinar el período a cerrar.', 'error');
+    if (!confirm(`¿Cerrar ${period.start} a ${period.end} y liquidar el IVA? No se podrá repetir el cierre.`)) return;
 
-    const closingEntry = createClosingEntry(state.journalEntries, state.nextEntryNumber());
+    let closingEntry;
+    try {
+      closingEntry = createClosingEntry(state.journalEntries, state.nextEntryNumber(), period);
+    } catch (error) {
+      return showToast(error.message, 'error');
+    }
     if (closingEntry.rows.length === 0) {
       return showToast('Las cuentas de resultado e IVA ya están saldadas.', 'info');
     }
 
-    state.journalEntries.unshift(closingEntry);
-    state.saveJournal();
+    if (api.enabled && api.online) {
+      try {
+        await api.closePeriod({ fechaDesde: period.start, fechaHasta: period.end });
+      } catch (error) {
+        return showToast(error.message || 'No se pudo cerrar el período en SQL.', 'error');
+      }
+    }
+
+    rememberClosedPeriod(period);
+    appendJournalEntry(closingEntry);
     renderAll();
-    showToast('Asiento de cierre contable generado correctamente.', 'success');
+    showToast('Asiento de cierre registrado. El período quedó bloqueado.', 'success');
   });
 }
 
@@ -622,21 +765,100 @@ function initRestockModal() {
     if (e.target === modal) close();
   });
 
-  confirmBtn.addEventListener('click', () => {
+  const refreshPreview = () => {
     const product = state.products.find(item => sameId(item.id, state.pendingRestockId));
     const quantity = Number(input.value);
+    const preview = document.getElementById('restock-preview');
+    if (!preview) return;
+    if (!product || !Number.isInteger(quantity) || quantity <= 0) {
+      preview.textContent = 'La compra se calcula al costo, con IVA del 13%.';
+      return;
+    }
+    const base = roundCurrency((Number(product.cost) || 0) * quantity);
+    const iva = roundCurrency(base * TAX_CONFIG.IVA_RATE);
+    preview.textContent = `Base ${formatCurrency(base)} · IVA ${formatCurrency(iva)} · Total ${formatCurrency(roundCurrency(base + iva))}`;
+  };
+  input.addEventListener('input', refreshPreview);
+
+  confirmBtn.addEventListener('click', async () => {
+    const product = state.products.find(item => sameId(item.id, state.pendingRestockId));
+    const quantity = Number(input.value);
+    const supplier = document.getElementById('restock-supplier')?.value.trim() || '';
+    const docNumber = document.getElementById('restock-docnumber')?.value.trim() || '';
+    const nrc = document.getElementById('restock-nrc')?.value.trim() || '';
+    const nit = document.getElementById('restock-nit')?.value.trim() || '';
 
     if (!product) return close();
+    if (isMovementBlocked(todayISO())) {
+      return showToast('El período está cerrado. No se puede reponer inventario con fecha de hoy.', 'error');
+    }
     if (!Number.isInteger(quantity) || quantity <= 0) {
       return showToast('Ingresa una cantidad entera mayor a 0.', 'warning');
     }
+    if (!supplier) return showToast('Ingresa el proveedor de la reposición.', 'warning');
+    const identityError = purchaseIdentityError(docNumber, nrc, nit);
+    if (identityError) return showToast(identityError, 'warning');
+    const unitCost = roundCurrency(Number(product.cost) || 0);
+    if (unitCost <= 0) return showToast('El producto no tiene costo. No se puede asentar la compra.', 'warning');
 
-    product.stock += quantity;
-    state.saveProducts();
-    close();
-    renderInventoryView();
-    renderPosCatalog();
-    showToast(`Se agregaron ${quantity} unidades a "${product.name}".`, 'success');
+    const base = roundCurrency(unitCost * quantity);
+    const iva = roundCurrency(base * TAX_CONFIG.IVA_RATE);
+    const purchase = {
+      id: `compra-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      date: todayISO(),
+      supplier,
+      docType: 'CCF',
+      paymentMethod: 'cash',
+      docNumber,
+      nrc: nrc.replace(/\D/g, ''),
+      nit: nit.replace(/\D/g, ''),
+      baseGravada: base,
+      ivaCredito: iva,
+      total: roundCurrency(base + iva),
+      voided: false,
+      restockProductId: product.id,
+      restockQuantity: quantity
+    };
+
+    confirmBtn.disabled = true;
+    try {
+      const entry = createPurchaseJournalEntry(
+        { ...purchase, source: 'reabastecimiento' },
+        state.nextEntryNumber()
+      );
+      purchase.journalEntryId = entry.id;
+
+      let stockAppliedByApi = false;
+      if (api.enabled && api.online && Number(product.productoId) > 0) {
+        await api.restockProduct(product.productoId, quantity);
+        stockAppliedByApi = true;
+      }
+      if (!stockAppliedByApi) {
+        product.stock += quantity;
+        state.saveProducts();
+      }
+      state.purchases.unshift(purchase);
+      state.savePurchases();
+      appendJournalEntry(entry);
+      if (stockAppliedByApi) {
+        const synced = await syncFromApi({ silent: true });
+        if (!synced) {
+          product.stock += quantity;
+          state.saveProducts();
+        }
+      }
+      close();
+      renderAll();
+      showToast(`Reposición asentada: ${quantity} unidades y compra ${docNumber}.`, 'success');
+    } catch (error) {
+      if (isBlockingApiError(error)) {
+        showToast(error.message, 'error');
+      } else {
+        showToast(error.message || 'No se pudo registrar la reposición.', 'error');
+      }
+    } finally {
+      confirmBtn.disabled = false;
+    }
   });
 }
 
@@ -801,7 +1023,8 @@ function updateDocTypeUI() {
     facFields?.classList.remove('hidden');
     ccfFields?.classList.add('hidden');
   }
-  renderCartTotals();
+  renderPosCatalog();
+  renderCart();
 }
 
 function initCustomerForm() {
@@ -935,7 +1158,10 @@ function renderPosCatalog() {
     const inCart = state.cart.find(item => sameId(item.id, p.id));
     const availableStock = p.stock - (inCart ? inCart.quantity : 0);
     const isOutOfStock = availableStock <= 0;
-    const priceWithIva = p.price * (1 + TAX_CONFIG.IVA_RATE);
+    const priceWithIva = consumerPriceIncludesIva()
+      ? p.price
+      : p.price * (1 + TAX_CONFIG.IVA_RATE);
+    const priceCaption = consumerPriceIncludesIva() ? 'IVA incluido' : 'Con IVA';
     const photo = p.image || INITIAL_PRODUCTS.find(item => item.code === p.code)?.image || '';
 
     return `
@@ -958,7 +1184,7 @@ function renderPosCatalog() {
           <p class="text-[12px] text-slate-600 mt-1 line-clamp-2">${escapeHtml(p.description)}</p>
           <div class="mt-auto pt-3 flex items-end justify-between gap-2">
             <div>
-              <p class="text-[11px] text-slate-500">Con IVA</p>
+              <p class="text-[11px] text-slate-500">${priceCaption}</p>
               <p class="text-[20px] font-semibold tracking-tight text-ink app-num leading-none">${formatCurrency(priceWithIva)}</p>
             </div>
             <button
@@ -1045,7 +1271,9 @@ function renderCart() {
   }
 
   container.innerHTML = state.cart.map(item => {
-    const lineTotalWithIva = item.price * item.quantity * (1 + TAX_CONFIG.IVA_RATE);
+    const lineTotalWithIva = consumerPriceIncludesIva()
+      ? item.price * item.quantity
+      : item.price * item.quantity * (1 + TAX_CONFIG.IVA_RATE);
     return `
       <div class="flex items-center justify-between p-2.5 rounded-xl bg-brand-pearlLight border border-line">
         <div class="flex-1 pr-2 min-w-0">
@@ -1055,7 +1283,7 @@ function renderCart() {
           </div>
           <p class="text-xs font-semibold text-ink truncate" title="${escapeHtml(item.name)}">${escapeHtml(item.name)}</p>
           <div class="text-[11px] text-ink/60 font-mono mt-0.5">
-            ${formatCurrency(item.price)} c/u · <span class="font-semibold text-ink">${formatCurrency(lineTotalWithIva)} c/IVA</span>
+            ${formatCurrency(item.price)} c/u${consumerPriceIncludesIva() ? ' IVA incl.' : ''} · <span class="font-semibold text-ink">${formatCurrency(lineTotalWithIva)} c/IVA</span>
           </div>
         </div>
 
@@ -1079,7 +1307,9 @@ function renderCart() {
 
 function renderCartTotals() {
   const retentionActive = state.docType === 'CCF' && state.applyRetention;
-  const totals = calculateInvoiceTotals(state.cart, retentionActive);
+  const totals = calculateInvoiceTotals(state.cart, retentionActive, {
+    priceIncludesIva: consumerPriceIncludesIva()
+  });
 
   const subtotalEl = document.getElementById('calc-subtotal');
   const ivaEl = document.getElementById('calc-iva');
@@ -1128,6 +1358,9 @@ async function processCheckout() {
   if (state.cart.length === 0) {
     return showToast('El ticket no contiene artículos para facturar.', 'warning');
   }
+  if (isMovementBlocked(todayISO())) {
+    return showToast('El período está cerrado. No se pueden facturar ventas con fecha de hoy.', 'error');
+  }
 
   const validation = validateCustomerData(state.docType, { ...state.customer });
   if (!validation.isValid) {
@@ -1142,7 +1375,9 @@ async function processCheckout() {
   }
 
   const applyRetention = state.docType === 'CCF' && state.applyRetention;
-  const localTotals = calculateInvoiceTotals(state.cart, applyRetention);
+  const localTotals = calculateInvoiceTotals(state.cart, applyRetention, {
+    priceIncludesIva: consumerPriceIncludesIva()
+  });
 
   if (state.paymentMethod === 'cash' && state.cashReceived > 0 && state.cashReceived < localTotals.totalPagar) {
     return showToast('El efectivo recibido es menor al total a pagar.', 'warning');
@@ -1189,7 +1424,11 @@ async function processCheckout() {
         } catch {
           // Fallback local si falla lectura de detalle
         }
-      } catch {
+      } catch (error) {
+        if (isBlockingApiError(error)) {
+          showToast(error.message, 'error');
+          return;
+        }
         api.online = false;
         setApiStatus(false);
         showToast('API no disponible: la venta se guardó localmente.', 'warning');
@@ -1235,10 +1474,7 @@ async function processCheckout() {
       if (persistLocally) {
         state.sales.unshift(sale);
         state.saveSales();
-
-        const journalEntry = createJournalEntry(sale, state.nextEntryNumber());
-        state.journalEntries.unshift(journalEntry);
-        state.saveJournal();
+        appendJournalEntry(createJournalEntry(sale, state.nextEntryNumber()));
       }
     }
 
@@ -1616,12 +1852,14 @@ function renderFiscalView() {
   };
   const emptyRow = (cols, message) => `<tr><td colspan="${cols}" class="py-10 text-center text-ink/50 text-xs">${escapeHtml(message)}</td></tr>`;
 
+  const activePurchases = state.purchases.filter(item => !item.voided);
+  const activeExpenses = state.expenses.filter(item => !item.voided);
   const sum = (list, key) => roundCurrency(list.reduce((acc, item) => acc + (Number(item[key]) || 0), 0));
   const sumSale = (list, key) => roundCurrency(list.reduce((acc, sale) => acc + (Number(sale.totals?.[key]) || 0), 0));
-  const purchaseBase = sum(state.purchases, 'baseGravada');
-  const purchaseIva = sum(state.purchases, 'ivaCredito');
-  const expenseBase = sum(state.expenses, 'baseGravada');
-  const expenseIva = sum(state.expenses, 'ivaCredito');
+  const purchaseBase = sum(activePurchases, 'baseGravada');
+  const purchaseIva = sum(activePurchases, 'ivaCredito');
+  const expenseBase = sum(activeExpenses, 'baseGravada');
+  const expenseIva = sum(activeExpenses, 'ivaCredito');
   const creditoTotal = roundCurrency(purchaseIva + expenseIva);
   const f07 = generateF07Summary(state.sales, state.purchases, state.expenses);
   const fcfSales = state.sales.filter(sale => sale.docType !== 'CCF');
@@ -1629,7 +1867,7 @@ function renderFiscalView() {
   const retentionSales = ccfSales.filter(sale => sale.totals?.retencion1 > 0);
   const ivaNeto = roundCurrency(f07.totalDebitoFiscal - creditoTotal - f07.totalRetenciones1);
 
-  setText('purchase-count', state.purchases.length);
+  setText('purchase-count', activePurchases.length);
   setText('purchase-base-total', formatCurrency(purchaseBase));
   setText('purchase-iva-total', formatCurrency(purchaseIva));
   setText('purchase-total-total', formatCurrency(roundCurrency(purchaseBase + purchaseIva)));
@@ -1642,13 +1880,15 @@ function renderFiscalView() {
           <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(p.docNumber)}</td>
           <td class="py-2.5 px-3">
             <p class="font-semibold text-ink">${escapeHtml(p.supplier)}</p>
-            <p class="text-[11px] text-ink/50">${escapeHtml(p.registration || 'Sin NIT/NRC')} · ${p.paymentMethod === 'credit' ? 'Crédito' : 'Contado'}</p>
+            <p class="text-[11px] text-ink/50">NRC ${escapeHtml(p.nrc || p.registration || '—')} · NIT/DUI ${escapeHtml(p.nit || '—')} · ${p.paymentMethod === 'credit' ? 'Crédito' : 'Contado'}</p>
           </td>
           <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(p.baseGravada)}</td>
           <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(p.ivaCredito)}</td>
           <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(p.total)}</td>
           <td class="py-2.5 px-3 text-center">
-            <button type="button" data-action="delete-purchase" data-id="${escapeHtml(p.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+            ${p.voided
+              ? '<span class="text-[11px] font-semibold text-ink/45">Anulada</span>'
+              : `<button type="button" data-action="void-purchase" data-id="${escapeHtml(p.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Anular</button>`}
           </td>
         </tr>
       `).join('')
@@ -1738,7 +1978,7 @@ function renderFiscalView() {
       : emptyRow(8, 'No hay ventas con retención del 1%. Aplica solo en CCF con base ≥ $100.');
   }
 
-  setText('expense-count', state.expenses.length);
+  setText('expense-count', activeExpenses.length);
   setText('expense-base-total', formatCurrency(expenseBase));
   setText('expense-iva-total', formatCurrency(expenseIva));
   setText('expense-total-total', formatCurrency(roundCurrency(expenseBase + expenseIva)));
@@ -1759,7 +1999,9 @@ function renderFiscalView() {
             <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(expense.ivaCredito)}</td>
             <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(expense.total)}</td>
             <td class="py-2.5 px-3 text-center">
-              <button type="button" data-action="delete-expense" data-id="${escapeHtml(expense.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Eliminar</button>
+              ${expense.voided
+                ? '<span class="text-[11px] font-semibold text-ink/45">Anulado</span>'
+                : `<button type="button" data-action="void-expense" data-id="${escapeHtml(expense.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Anular</button>`}
             </td>
           </tr>
         `).join('')
@@ -1783,28 +2025,46 @@ function renderFiscalView() {
   setText('iva-detail-neto', formatCurrency(ivaNeto));
 }
 
-function deletePurchase(id) {
-  const target = state.purchases.find(item => item.id === id);
-  if (target?.journalEntryId) {
-    state.journalEntries = state.journalEntries.filter(e => e.id !== target.journalEntryId);
-    state.saveJournal();
+function voidBookEntry(collectionName, id, label) {
+  const collection = state[collectionName];
+  const target = collection.find(item => item.id === id);
+  if (!target || target.voided) return;
+  if (isMovementBlocked(todayISO())) {
+    return showToast('El período está cerrado. No se puede anular con fecha de hoy.', 'error');
   }
-  state.purchases = state.purchases.filter(item => item.id !== id);
-  state.savePurchases();
+  const original = state.journalEntries.find(entry => entry.id === target.journalEntryId);
+  if (!original) {
+    return showToast(`No se encontró la partida de ${label}. No se anuló para no dejar el mayor incompleto.`, 'error');
+  }
+  if (!confirm(`¿Anular ${label} ${target.docNumber || ''} con una partida de reversión? La partida original se conserva.`)) return;
+
+  try {
+    const reversal = createReversalEntry(original, state.nextEntryNumber(), `Anulación de ${label}.`);
+    target.voided = true;
+    target.reversalEntryId = reversal.id;
+    original.reversed = true;
+    if (collectionName === 'purchases') state.savePurchases();
+    else state.saveExpenses();
+    appendJournalEntry(reversal);
+    state.saveJournal();
+  } catch (error) {
+    target.voided = false;
+    target.reversalEntryId = undefined;
+    if (collectionName === 'purchases') state.savePurchases();
+    else state.saveExpenses();
+    return showToast(error.message, 'error');
+  }
+
   renderAll();
-  showToast('Compra y su asiento contable eliminados.', 'success');
+  showToast('Anulación registrada con partida de reversión. El asiento original sigue en el diario.', 'success');
 }
 
-function deleteExpense(id) {
-  const target = state.expenses.find(item => item.id === id);
-  if (target?.journalEntryId) {
-    state.journalEntries = state.journalEntries.filter(e => e.id !== target.journalEntryId);
-    state.saveJournal();
-  }
-  state.expenses = state.expenses.filter(item => item.id !== id);
-  state.saveExpenses();
-  renderAll();
-  showToast('Gasto y su asiento contable eliminados.', 'success');
+function voidPurchase(id) {
+  voidBookEntry('purchases', id, 'la compra');
+}
+
+function voidExpense(id) {
+  voidBookEntry('expenses', id, 'el gasto');
 }
 
 // --- MÓDULO 3: HISTORIAL DE VENTAS Y COBROS ---
@@ -1899,6 +2159,9 @@ function collectCreditSale(saleId) {
   const sale = state.sales.find(s => sameId(s.id, saleId));
   if (!sale || sale.paid) return;
 
+  if (isMovementBlocked(todayISO())) {
+    return showToast('El período está cerrado. No se puede registrar el cobro con fecha de hoy.', 'error');
+  }
   const clientName = sale.docType === 'CCF' ? sale.customer.businessName : (sale.customer.name || 'Consumidor Final');
   if (!confirm(`¿Registrar cobro en efectivo de ${formatCurrency(sale.totals.totalPagar)} a "${clientName}"?`)) return;
 
@@ -1913,8 +2176,13 @@ function collectCreditSale(saleId) {
     entryNumber: state.nextEntryNumber()
   });
 
-  state.journalEntries.unshift(paymentEntry);
-  state.saveJournal();
+  try {
+    appendJournalEntry(paymentEntry);
+  } catch (error) {
+    sale.paid = false;
+    state.saveSales();
+    return showToast(error.message, 'error');
+  }
   renderAll();
   showToast('Cobro registrado y abonado a Clientes Nacionales (110201).', 'success');
 }
