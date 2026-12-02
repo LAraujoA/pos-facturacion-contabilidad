@@ -1,6 +1,6 @@
 /**
  * Aplicación Principal SPA — POS, Facturación y Contabilidad
- * Comercial Perla de Oriente S.A. de C.V.
+ * Perla de Oriente — empresa individual
  */
 
 import { INITIAL_PRODUCTS, CATEGORIES } from './catalog.js';
@@ -15,7 +15,8 @@ import {
   isValidNrc,
   isValidNit,
   numberToWords,
-  roundCurrency
+  roundCurrency,
+  statementHeading
 } from './billing.js';
 import {
   createOpeningEntry,
@@ -33,7 +34,20 @@ import {
   generateF07Summary,
   monthPeriod,
   mergeJournalEntries,
-  assertBalancedEntry
+  assertBalancedEntry,
+  entriesForTrialBalance,
+  createPayrollEntry,
+  payrollLine,
+  createAssetEntry,
+  createDepreciationEntry,
+  monthlyDepreciation,
+  grossSalesCredits,
+  createPaymentOnAccountEntry,
+  createIvaSettlementEntry,
+  createClosingSteps,
+  createSalesCreditNoteEntry,
+  createPurchaseCreditNoteEntry,
+  generateClassIncomeStatement
 } from './accounting.js';
 import { api } from './api.js';
 
@@ -46,7 +60,11 @@ const STORAGE_KEYS = {
   SEQUENCE_YEAR: 'perla_oriente_seq_year_v1',
   PURCHASES: 'perla_oriente_purchases_v1',
   EXPENSES: 'perla_oriente_expenses_v1',
-  CLOSED_PERIODS: 'perla_oriente_closed_periods_v1'
+  CLOSED_PERIODS: 'perla_oriente_closed_periods_v1',
+  EMPLOYEES: 'perla_oriente_employees_v1',
+  ASSETS: 'perla_oriente_assets_v1',
+  SALES_NOTES: 'perla_oriente_sales_notes_v1',
+  PURCHASE_NOTES: 'perla_oriente_purchase_notes_v1'
 };
 
 function escapeHtml(str = '') {
@@ -129,6 +147,10 @@ class AppState {
     this.purchases = this.loadPurchases();
     this.expenses = this.loadExpenses();
     this.closedPeriods = this.loadClosedPeriods();
+    this.employees = this.loadList(STORAGE_KEYS.EMPLOYEES);
+    this.assets = this.loadList(STORAGE_KEYS.ASSETS);
+    this.salesCreditNotes = this.loadList(STORAGE_KEYS.SALES_NOTES);
+    this.purchaseCreditNotes = this.loadList(STORAGE_KEYS.PURCHASE_NOTES);
 
     const currentYear = new Date().getFullYear();
     const storedYear = Number(localStorage.getItem(STORAGE_KEYS.SEQUENCE_YEAR));
@@ -233,6 +255,19 @@ class AppState {
     localStorage.setItem(STORAGE_KEYS.CLOSED_PERIODS, JSON.stringify(this.closedPeriods));
   }
 
+  loadList(key) {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(key) || '[]');
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  saveList(key, list) {
+    localStorage.setItem(key, JSON.stringify(list));
+  }
+
   saveSequences() {
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_FAC, this.seqFac);
     localStorage.setItem(STORAGE_KEYS.SEQUENCE_CCF, this.seqCcf);
@@ -313,6 +348,206 @@ async function syncFromApi({ silent = false } = {}) {
   }
 }
 
+function renderClassBooks() {
+  const payrollBody = document.getElementById('payroll-tbody');
+  if (payrollBody) {
+    payrollBody.innerHTML = state.employees.map(employee => {
+      const line = payrollLine(employee.salary);
+      return `<tr>
+        <td class="py-2 px-3">${escapeHtml(employee.name)}</td>
+        <td class="py-2 px-3 text-right font-mono">${formatCurrency(line.gross)}</td>
+        <td class="py-2 px-3 text-right font-mono">${formatCurrency(line.isssLabor)}</td>
+        <td class="py-2 px-3 text-right font-mono">${formatCurrency(line.afpLabor)}</td>
+        <td class="py-2 px-3 text-right font-mono">${formatCurrency(line.net)}</td>
+        <td class="py-2 px-3 text-right font-mono">${formatCurrency(roundCurrency(line.isssPatron + line.afpPatron))}</td>
+      </tr>`;
+    }).join('') || '<tr><td colspan="6" class="py-8 text-center text-ink/50 text-xs">Sin empleados.</td></tr>';
+  }
+  const assetBody = document.getElementById('asset-tbody');
+  if (assetBody) {
+    assetBody.innerHTML = state.assets.map(asset => `<tr>
+      <td class="py-2 px-3">${escapeHtml(asset.name)}</td>
+      <td class="py-2 px-3">${asset.kind === 'transporte' ? 'Equipo de transporte' : 'Mobiliario'}</td>
+      <td class="py-2 px-3 text-right font-mono">${formatCurrency(asset.cost)}</td>
+      <td class="py-2 px-3 text-right font-mono">${formatCurrency(monthlyDepreciation(asset))}</td>
+      <td class="py-2 px-3 text-right font-mono">${formatCurrency(asset.accumulated || 0)}</td>
+    </tr>`).join('') || '<tr><td colspan="5" class="py-8 text-center text-ink/50 text-xs">Sin activos fijos.</td></tr>';
+  }
+  const preview = document.getElementById('adjustment-preview');
+  if (preview) {
+    const gross = grossSalesCredits(state.journalEntries);
+    preview.textContent = `Ingresos brutos ${formatCurrency(gross)}. Pago a cuenta 1.75%: ${formatCurrency(roundCurrency(gross * TAX_CONFIG.PAGO_A_CUENTA_RATE))}.`;
+  }
+  const saleSelect = document.getElementById('nc-sale');
+  if (saleSelect) {
+    const options = state.sales.filter(sale => !sale.creditNoted);
+    saleSelect.innerHTML = options.map(sale => `<option value="${escapeHtml(sale.id)}">${escapeHtml(sale.voucherNumber)} · ${formatCurrency(sale.totals?.totalPagar || 0)}</option>`).join('') || '<option value="">Sin ventas</option>';
+  }
+  const purchaseSelect = document.getElementById('nc-purchase');
+  if (purchaseSelect) {
+    const options = state.purchases.filter(purchase => !purchase.voided && !purchase.creditNoted);
+    purchaseSelect.innerHTML = options.map(purchase => `<option value="${escapeHtml(purchase.id)}">${escapeHtml(purchase.docNumber)} · ${escapeHtml(purchase.supplier)}</option>`).join('') || '<option value="">Sin compras</option>';
+  }
+}
+
+function postClassEntry(factory) {
+  if (isMovementBlocked(todayISO())) {
+    showToast('El período está cerrado. No se puede registrar con fecha de hoy.', 'error');
+    return null;
+  }
+  try {
+    const entry = factory();
+    if (!entry || !entry.rows.length) {
+      showToast('No hay saldo para esta partida.', 'info');
+      return null;
+    }
+    appendJournalEntry(entry);
+    return entry;
+  } catch (error) {
+    showToast(error.message, 'error');
+    return null;
+  }
+}
+
+function initClassBooks() {
+  document.getElementById('btn-add-employee')?.addEventListener('click', () => {
+    const name = document.getElementById('payroll-name')?.value.trim() || '';
+    const salary = Number(document.getElementById('payroll-salary')?.value);
+    if (!name || !(salary > 0)) return showToast('Ingresa el nombre y un salario mayor a cero.', 'warning');
+    state.employees.push({ id: `emp-${Date.now()}`, name, salary: roundCurrency(salary) });
+    state.saveList(STORAGE_KEYS.EMPLOYEES, state.employees);
+    renderAll();
+  });
+
+  document.getElementById('btn-post-payroll')?.addEventListener('click', () => {
+    if (!state.employees.length) return showToast('Agrega al menos un empleado.', 'warning');
+    if (state.journalEntries.some(entry => entry.source === 'planilla')) return showToast('La planilla ya fue asentada.', 'warning');
+    if (postClassEntry(() => createPayrollEntry(state.employees, state.nextEntryNumber(), todayISO()))) {
+      renderAll();
+      showToast('Partida de planilla registrada. Debe igual a haber.', 'success');
+    }
+  });
+
+  document.getElementById('btn-add-asset')?.addEventListener('click', () => {
+    const asset = {
+      id: `activo-${Date.now()}`,
+      name: document.getElementById('asset-name')?.value.trim() || '',
+      kind: document.getElementById('asset-kind')?.value || 'mobiliario',
+      cost: roundCurrency(Number(document.getElementById('asset-cost')?.value) || 0),
+      date: document.getElementById('asset-date')?.value || todayISO(),
+      usefulLifeYears: Number(document.getElementById('asset-life')?.value) || 0,
+      accumulated: 0,
+      paymentMethod: 'cash'
+    };
+    if (!asset.name || asset.cost <= 0 || asset.usefulLifeYears <= 0) {
+      return showToast('Completa nombre, costo y vida útil.', 'warning');
+    }
+    if (isMovementBlocked(asset.date)) return showToast('Esa fecha está en un período cerrado.', 'error');
+    if (!postClassEntry(() => createAssetEntry(asset, state.nextEntryNumber()))) return;
+    state.assets.push(asset);
+    state.saveList(STORAGE_KEYS.ASSETS, state.assets);
+    renderAll();
+    showToast('Activo registrado con su partida de alta.', 'success');
+  });
+
+  document.getElementById('btn-post-depreciation')?.addEventListener('click', () => {
+    if (!state.assets.length) return showToast('Registra un activo antes de depreciar.', 'warning');
+    if (state.journalEntries.some(entry => entry.source === 'ajuste-depreciacion')) return showToast('La depreciación del período ya fue asentada.', 'warning');
+    const entry = postClassEntry(() => createDepreciationEntry(state.assets, state.nextEntryNumber(), todayISO()));
+    if (!entry) return;
+    state.assets.forEach(asset => {
+      asset.accumulated = roundCurrency((Number(asset.accumulated) || 0) + monthlyDepreciation(asset));
+    });
+    state.saveList(STORAGE_KEYS.ASSETS, state.assets);
+    renderAll();
+    showToast('Ajuste de depreciación registrado.', 'success');
+  });
+
+  document.getElementById('btn-post-payment-account')?.addEventListener('click', () => {
+    if (state.journalEntries.some(entry => entry.source === 'ajuste-pago-cuenta')) return showToast('El pago a cuenta ya fue asentado.', 'warning');
+    const gross = grossSalesCredits(state.journalEntries);
+    if (gross <= 0) return showToast('No hay ingresos brutos en el período.', 'warning');
+    if (postClassEntry(() => createPaymentOnAccountEntry(gross, state.nextEntryNumber(), todayISO()))) {
+      renderAll();
+      showToast('Ajuste de pago a cuenta registrado.', 'success');
+    }
+  });
+
+  document.getElementById('btn-post-iva')?.addEventListener('click', () => {
+    if (state.journalEntries.some(entry => entry.source === 'ajuste-iva')) return showToast('La liquidación de IVA ya fue asentada.', 'warning');
+    const period = monthPeriod(todayISO());
+    if (postClassEntry(() => createIvaSettlementEntry(state.journalEntries, state.nextEntryNumber(), period))) {
+      renderAll();
+      showToast('Ajuste de liquidación de IVA registrado.', 'success');
+    }
+  });
+
+  document.getElementById('btn-nc-sale')?.addEventListener('click', () => {
+    const sale = state.sales.find(item => item.id === document.getElementById('nc-sale')?.value);
+    const docNumber = document.getElementById('nc-sale-doc')?.value.trim() || '';
+    if (!sale || sale.creditNoted) return showToast('Selecciona una venta sin nota de crédito.', 'warning');
+    if (!isValidDocumentNumber(docNumber)) return showToast('El número de la nota no es válido.', 'warning');
+    const cost = roundCurrency((sale.items || []).reduce((sum, item) => sum + (Number(item.cost) || 0) * (Number(item.quantity) || 0), 0));
+    const note = {
+      id: `ncv-${Date.now()}`,
+      date: todayISO(),
+      docNumber,
+      docType: sale.docType,
+      customer: sale.customer?.businessName || sale.customer?.name || 'Consumidor final',
+      nrc: sale.customer?.nrc || '',
+      paymentMethod: sale.paymentMethod,
+      base: sale.totals?.baseGravada || 0,
+      iva: sale.totals?.ivaDebito || 0,
+      total: sale.totals?.totalPagar || 0,
+      cost,
+      relatedDocument: sale.voucherNumber
+    };
+    if (!postClassEntry(() => createSalesCreditNoteEntry(note, state.nextEntryNumber()))) return;
+    (sale.items || []).forEach(item => {
+      const product = state.products.find(row => sameId(row.id, item.id));
+      if (product) product.stock += Number(item.quantity) || 0;
+    });
+    sale.creditNoted = true;
+    state.salesCreditNotes.push(note);
+    state.saveProducts();
+    state.saveSales();
+    state.saveList(STORAGE_KEYS.SALES_NOTES, state.salesCreditNotes);
+    renderAll();
+    showToast('Nota de crédito de venta registrada. Repone inventario y baja el débito fiscal.', 'success');
+  });
+
+  document.getElementById('btn-nc-purchase')?.addEventListener('click', () => {
+    const purchase = state.purchases.find(item => item.id === document.getElementById('nc-purchase')?.value);
+    const docNumber = document.getElementById('nc-purchase-doc')?.value.trim() || '';
+    if (!purchase || purchase.voided || purchase.creditNoted) return showToast('Selecciona una compra vigente.', 'warning');
+    if (!isValidDocumentNumber(docNumber)) return showToast('El número de la nota no es válido.', 'warning');
+    const note = {
+      id: `ncc-${Date.now()}`,
+      date: todayISO(),
+      docNumber,
+      supplier: purchase.supplier,
+      nrc: purchase.nrc,
+      paymentMethod: purchase.paymentMethod,
+      base: purchase.baseGravada,
+      iva: purchase.ivaCredito,
+      total: purchase.total,
+      relatedDocument: purchase.docNumber
+    };
+    if (!postClassEntry(() => createPurchaseCreditNoteEntry(note, state.nextEntryNumber()))) return;
+    if (purchase.restockProductId) {
+      const product = state.products.find(row => sameId(row.id, purchase.restockProductId));
+      if (product) product.stock = Math.max(0, (Number(product.stock) || 0) - (Number(purchase.restockQuantity) || 0));
+      state.saveProducts();
+    }
+    purchase.creditNoted = true;
+    state.purchaseCreditNotes.push(note);
+    state.savePurchases();
+    state.saveList(STORAGE_KEYS.PURCHASE_NOTES, state.purchaseCreditNotes);
+    renderAll();
+    showToast('Nota de crédito de compra registrada. Baja inventario y crédito fiscal.', 'success');
+  });
+}
+
 // --- INICIALIZACIÓN ---
 document.addEventListener('DOMContentLoaded', async () => {
   initLiveClock();
@@ -321,6 +556,9 @@ document.addEventListener('DOMContentLoaded', async () => {
   initKeyboardShortcuts();
   initReportTabs();
   initFiscalTabs();
+  initClassBooks();
+  const companyLine = document.getElementById('company-fiscal-id');
+  if (companyLine) companyLine.textContent = `NIT ${TAX_CONFIG.COMPANY.nit} · NRC ${TAX_CONFIG.COMPANY.nrc}`;
   initManualEntryForms();
   initReportGenerator();
   initAccountingCycleModals();
@@ -709,13 +947,13 @@ function initAccountingCycleModals() {
     if (!period) return showToast('No se pudo determinar el período a cerrar.', 'error');
     if (!confirm(`¿Cerrar ${period.start} a ${period.end} y liquidar el IVA? No se podrá repetir el cierre.`)) return;
 
-    let closingEntry;
+    let closingEntries;
     try {
-      closingEntry = createClosingEntry(state.journalEntries, state.nextEntryNumber(), period);
+      closingEntries = createClosingSteps(state.journalEntries, state.nextEntryNumber(), period);
     } catch (error) {
       return showToast(error.message, 'error');
     }
-    if (closingEntry.rows.length === 0) {
+    if (!closingEntries.length) {
       return showToast('Las cuentas de resultado e IVA ya están saldadas.', 'info');
     }
 
@@ -728,9 +966,9 @@ function initAccountingCycleModals() {
     }
 
     rememberClosedPeriod(period);
-    appendJournalEntry(closingEntry);
+    closingEntries.forEach(entry => appendJournalEntry(entry));
     renderAll();
-    showToast('Asiento de cierre registrado. El período quedó bloqueado.', 'success');
+    showToast('Cierre por pasos registrado: IVA, pérdidas y ganancias, y utilidad del ejercicio.', 'success');
   });
 }
 
@@ -1127,6 +1365,7 @@ function renderAll() {
   renderAccountingView();
   renderReportsView();
   renderFiscalView();
+  renderClassBooks();
   renderSalesView();
   renderInventoryView();
 }
@@ -1713,10 +1952,15 @@ function renderReportsView() {
 
   const journalEntries = state.journalEntries;
   renderTAccountsView(journalEntries);
+  const period = monthPeriod(todayISO()) || {};
+  const unadjustedEntries = entriesForTrialBalance(journalEntries, { adjusted: false });
+  const adjustedEntries = entriesForTrialBalance(journalEntries, { adjusted: true });
 
-  const trial = generateTrialBalance(journalEntries);
-  const income = generateIncomeStatement(journalEntries);
+  const trial = generateTrialBalance(unadjustedEntries);
+  const adjusted = generateTrialBalance(adjustedEntries);
+  const income = generateClassIncomeStatement(journalEntries);
   const balance = generateBalanceSheet(journalEntries);
+  const opening = generateBalanceSheet(journalEntries.filter(entry => entry.docType === 'APERTURA'));
   const f07 = generateF07Summary(state.sales, state.purchases, state.expenses);
 
   const setText = (id, value) => {
@@ -1765,14 +2009,48 @@ function renderReportsView() {
       `).join('')
     : emptyRow(6, 'Cuando factures desde el POS, acá aparecerán las cuentas con sus sumas y saldos.');
 
-  setText('report-income-revenue', formatCurrency(income.totalRevenue));
-  setText('report-income-cost', formatCurrency(income.totalCost));
+  const headerHtml = title => {
+    const head = statementHeading(title, period);
+    return `<div class="text-center py-3">
+      <p class="text-sm font-bold text-ink">${escapeHtml(head.company)}</p>
+      <p class="text-[11px] text-ink/60">NIT ${escapeHtml(head.nit)} · NRC ${escapeHtml(head.nrc)}</p>
+      <p class="text-xs font-semibold text-ink mt-1">${escapeHtml(head.title)}</p>
+      <p class="text-[11px] text-ink/70">${escapeHtml(head.range)}</p>
+      <p class="text-[11px] italic text-ink/60">${escapeHtml(head.currency)}</p>
+    </div>`;
+  };
+  const signHtml = `<div class="grid grid-cols-2 gap-10 px-8 py-6 text-center text-[11px] text-ink/70">
+    <div><div class="border-t border-ink/30 mt-10 pt-2">Propietario</div></div>
+    <div><div class="border-t border-ink/30 mt-10 pt-2">Contador</div></div>
+  </div>`;
+  setHtml('report-income-head', headerHtml('Estado de resultados'));
+  setHtml('report-balance-head', headerHtml('Estado de situación financiera'));
+  setHtml('report-adjusted-head', headerHtml('Balance de comprobación ajustado'));
+  setHtml('report-opening-head', headerHtml('Estado de situación financiera inicial'));
+  setHtml('report-income-sign', signHtml);
+  setHtml('report-opening-sign', signHtml);
+
+  setText('report-income-revenue', formatCurrency(income.ventasNetas));
+  setText('report-income-cost', formatCurrency(income.costo));
   setText('report-income-gross', formatCurrency(income.utilidadBruta));
-  setText('report-income-expense', formatCurrency(income.totalExpense));
+  setText('report-income-expense', formatCurrency(roundCurrency(income.gastosVenta + income.gastosAdmin)));
   setText('report-income-net', formatCurrency(income.utilidadNeta));
-  setText('report-income-revenue-total', formatCurrency(income.totalRevenue));
-  setText('report-income-cost-total', formatCurrency(income.totalCost));
-  setText('report-income-expense-total', formatCurrency(income.totalExpense));
+  setText('report-income-revenue-total', formatCurrency(income.ventasNetas));
+  setText('report-income-cost-total', formatCurrency(income.costo));
+  setText('report-income-expense-total', formatCurrency(roundCurrency(income.gastosVenta + income.gastosAdmin)));
+  const formalLine = (label, amount, strong = false) => `<tr class="${strong ? 'bg-brand-pearlLight font-semibold' : ''}"><td class="py-2 px-3">${label}</td><td class="py-2 px-3 text-right font-mono app-num">${formatCurrency(amount)}</td></tr>`;
+  setHtml('report-income-formal', [
+    formalLine('Ventas', income.ventas),
+    formalLine('(-) Devoluciones sobre ventas', income.devoluciones),
+    formalLine('Ventas netas', income.ventasNetas, true),
+    formalLine('(-) Costo de ventas', income.costo),
+    formalLine('Utilidad bruta', income.utilidadBruta, true),
+    formalLine('(-) Gastos de venta', income.gastosVenta),
+    formalLine('(-) Gastos de administración', income.gastosAdmin),
+    formalLine('Utilidad de operación', income.utilidadOperacion, true),
+    formalLine('(-) ISR pago a cuenta', income.isr),
+    formalLine('Utilidad neta', income.utilidadNeta, true)
+  ].join(''));
   setHtml('report-income-badge', isEmpty ? pill('Sin movimientos', 'muted') : pill('NIIF PYMES', 'ok'));
 
   const accountRows = list => list.length
@@ -1787,9 +2065,31 @@ function renderReportsView() {
       `).join('')
     : emptyRow(2, 'Sin movimientos');
 
-  setHtml('report-income-revenue-tbody', accountRows(income.revenueAccounts));
-  setHtml('report-income-cost-tbody', accountRows(income.costAccounts));
-  setHtml('report-income-expense-tbody', accountRows(income.expenseAccounts));
+  const detailIncome = generateIncomeStatement(entriesForTrialBalance(journalEntries, { adjusted: true }));
+  setHtml('report-income-revenue-tbody', accountRows(detailIncome.revenueAccounts));
+  setHtml('report-income-cost-tbody', accountRows(detailIncome.costAccounts));
+  setHtml('report-income-expense-tbody', accountRows(detailIncome.expenseAccounts));
+
+  const trialRows = book => book.accounts.length
+    ? book.accounts.map(acc => `
+        <tr class="hover:bg-brand-pearlLight transition-colors">
+          <td class="py-2.5 px-3 font-sans"><p class="font-semibold text-ink">${escapeHtml(acc.subName || acc.name)}</p><p class="font-mono text-[11px] text-ink/50">${escapeHtml(acc.subCode)}</p></td>
+          <td class="py-2.5 px-3 text-right font-mono app-num">${acc.totalDebit ? formatCurrency(acc.totalDebit) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num">${acc.totalCredit ? formatCurrency(acc.totalCredit) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num">${acc.saldoDeudor ? formatCurrency(acc.saldoDeudor) : '—'}</td>
+          <td class="py-2.5 px-3 text-right font-mono app-num">${acc.saldoAcreedor ? formatCurrency(acc.saldoAcreedor) : '—'}</td>
+        </tr>`).join('')
+    : emptyRow(5, 'Sin movimientos para este balance.');
+  setHtml('report-adjusted-tbody', trialRows(adjusted));
+  setText('report-adjusted-debit', formatCurrency(adjusted.totalDebit));
+  setText('report-adjusted-credit', formatCurrency(adjusted.totalCredit));
+  setText('report-adjusted-deudor', formatCurrency(adjusted.accounts.reduce((sum, acc) => sum + acc.saldoDeudor, 0)));
+  setText('report-adjusted-acreedor', formatCurrency(adjusted.accounts.reduce((sum, acc) => sum + acc.saldoAcreedor, 0)));
+  setHtml('report-adjusted-badge', pill(adjusted.balanced ? 'Sumas iguales' : 'Descuadrado', adjusted.balanced ? 'ok' : 'warn'));
+  setText('report-opening-assets', formatCurrency(opening.totalAssets));
+  setText('report-opening-liabilities', formatCurrency(opening.totalLiabilities));
+  setText('report-opening-equity', formatCurrency(opening.totalEquity));
+  setHtml('report-opening-tbody', accountRows([...opening.assets, ...opening.liabilities, ...opening.equityAccounts]));
 
   setText('report-balance-assets', formatCurrency(balance.totalAssets));
   setText('report-balance-liabilities', formatCurrency(balance.totalLiabilities));
@@ -1798,6 +2098,13 @@ function renderReportsView() {
   setText('report-balance-assets-total', formatCurrency(balance.totalAssets));
   setText('report-balance-liabilities-total', formatCurrency(balance.totalLiabilitiesAndEquity));
   setHtml('report-balance-badge', isEmpty ? pill('Sin movimientos', 'muted') : pill(balance.balanced ? 'Balance cuadrado' : 'No cuadra', balance.balanced ? 'ok' : 'warn'));
+  const balancePanel = document.querySelector('[data-report-panel="balance"] .app-panel');
+  if (balancePanel && !document.getElementById('report-balance-sign')) {
+    const sign = document.createElement('div');
+    sign.id = 'report-balance-sign';
+    balancePanel.appendChild(sign);
+  }
+  setHtml('report-balance-sign', signHtml);
 
   setHtml('report-balance-assets-tbody', accountRows(balance.assets));
   setHtml('report-balance-liabilities-tbody', accountRows(balance.liabilities));
@@ -1872,27 +2179,39 @@ function renderFiscalView() {
   setText('purchase-iva-total', formatCurrency(purchaseIva));
   setText('purchase-total-total', formatCurrency(roundCurrency(purchaseBase + purchaseIva)));
 
-  purchaseBody.innerHTML = state.purchases.length
-    ? state.purchases.map(p => `
-        <tr class="hover:bg-brand-pearlLight transition-colors">
-          <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(p.date))}</td>
-          <td class="py-2.5 px-3 font-semibold text-ink/70">${escapeHtml(p.docType)}</td>
-          <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(p.docNumber)}</td>
-          <td class="py-2.5 px-3">
-            <p class="font-semibold text-ink">${escapeHtml(p.supplier)}</p>
-            <p class="text-[11px] text-ink/50">NRC ${escapeHtml(p.nrc || p.registration || '—')} · NIT/DUI ${escapeHtml(p.nit || '—')} · ${p.paymentMethod === 'credit' ? 'Crédito' : 'Contado'}</p>
-          </td>
-          <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(p.baseGravada)}</td>
-          <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(p.ivaCredito)}</td>
-          <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(p.total)}</td>
-          <td class="py-2.5 px-3 text-center">
-            ${p.voided
-              ? '<span class="text-[11px] font-semibold text-ink/45">Anulada</span>'
-              : `<button type="button" data-action="void-purchase" data-id="${escapeHtml(p.id)}" class="text-[11px] font-semibold text-rose-700 hover:text-rose-900">Anular</button>`}
-          </td>
-        </tr>
-      `).join('')
-    : emptyRow(8, 'Registra tu primera compra con el formulario de arriba.');
+  const moneyCell = amount => `<td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(amount)}</td>`;
+  const ivaBookRow = (row, action = '') => `
+    <tr class="hover:bg-brand-pearlLight transition-colors">
+      <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(row.date))}</td>
+      <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(row.docNumber || '—')}</td>
+      <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(row.nrc || '—')}</td>
+      <td class="py-2.5 px-3 font-semibold text-ink">${escapeHtml(row.name || '—')}</td>
+      ${moneyCell(row.exempt || 0)}
+      ${moneyCell(row.taxed || 0)}
+      ${moneyCell(row.iva || 0)}
+      <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(row.total || 0)}</td>
+      ${action}
+    </tr>`;
+  const bookTotal = (rows, action = '') => {
+    const add = key => roundCurrency(rows.reduce((sum, row) => sum + (Number(row[key]) || 0), 0));
+    return ivaBookRow({ date: '', docNumber: '', nrc: '', name: 'Totales', exempt: add('exempt'), taxed: add('taxed'), iva: add('iva'), total: add('total') }, action);
+  };
+  const purchaseRows = [
+    ...state.purchases.map(p => ({
+      date: p.date, docNumber: p.docNumber, nrc: p.nrc, name: p.supplier,
+      exempt: 0, taxed: p.voided ? 0 : p.baseGravada, iva: p.voided ? 0 : p.ivaCredito, total: p.voided ? 0 : p.total,
+      action: p.voided
+        ? '<td class="py-2.5 px-3 text-center"><span class="text-[11px] font-semibold text-ink/45">Anulada</span></td>'
+        : `<td class="py-2.5 px-3 text-center"><button type="button" data-action="void-purchase" data-id="${escapeHtml(p.id)}" class="text-[11px] font-semibold text-rose-700">Anular</button></td>`
+    })),
+    ...state.purchaseCreditNotes.map(note => ({
+      date: note.date, docNumber: note.docNumber, nrc: note.nrc, name: `NC ${note.supplier}`,
+      exempt: 0, taxed: -note.base, iva: -note.iva, total: -note.total, action: '<td></td>'
+    }))
+  ];
+  purchaseBody.innerHTML = purchaseRows.length
+    ? purchaseRows.map(row => ivaBookRow(row, row.action)).join('') + bookTotal(purchaseRows, '<td></td>')
+    : emptyRow(9, 'Registra tu primera compra con el formulario de arriba.');
 
   // Libro Ventas Consumidor Final
   setText('fiscal-fcf-count', fcfSales.length);
@@ -1902,23 +2221,21 @@ function renderFiscalView() {
 
   const fcfBody = document.getElementById('fiscal-fcf-tbody');
   if (fcfBody) {
-    fcfBody.innerHTML = fcfSales.length
-      ? fcfSales.map(sale => {
-          const customer = sale.customer || {};
-          const totals = sale.totals || {};
-          return `
-            <tr class="hover:bg-brand-pearlLight transition-colors">
-              <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(sale.timestamp))}</td>
-              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${escapeHtml(sale.voucherNumber || '—')}</td>
-              <td class="py-2.5 px-3 font-semibold text-ink">${escapeHtml(customer.name || 'Consumidor Final')}</td>
-              <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(customer.docNumber || '—')}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(totals.ivaDebito)}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(totals.totalPagar)}</td>
-            </tr>
-          `;
-        }).join('')
-      : emptyRow(7, 'Todavía no hay facturas de consumidor final emitidas.');
+    const fcfNotes = state.salesCreditNotes.filter(note => note.docType !== 'CCF');
+    const fcfRows = [
+      ...fcfSales.map(sale => ({
+        date: sale.timestamp, docNumber: sale.voucherNumber, nrc: '—',
+        name: sale.customer?.name || 'Consumidor final',
+        exempt: 0, taxed: sale.totals?.baseGravada, iva: sale.totals?.ivaDebito, total: sale.totals?.totalPagar
+      })),
+      ...fcfNotes.map(note => ({
+        date: note.date, docNumber: note.docNumber, nrc: '—', name: `NC ${note.customer}`,
+        exempt: 0, taxed: -note.base, iva: -note.iva, total: -note.total
+      }))
+    ];
+    fcfBody.innerHTML = fcfRows.length
+      ? fcfRows.map(row => ivaBookRow(row)).join('') + bookTotal(fcfRows)
+      : emptyRow(8, 'Todavía no hay facturas de consumidor final emitidas.');
   }
 
   // Libro Ventas Contribuyentes
@@ -1929,26 +2246,21 @@ function renderFiscalView() {
 
   const salesBody = document.getElementById('fiscal-sales-tbody');
   if (salesBody) {
-    salesBody.innerHTML = ccfSales.length
-      ? ccfSales.map(sale => {
-          const customer = sale.customer || {};
-          const totals = sale.totals || {};
-          return `
-            <tr class="hover:bg-brand-pearlLight transition-colors">
-              <td class="py-2.5 px-3 font-mono text-ink/60">${escapeHtml(formatShortDate(sale.timestamp))}</td>
-              <td class="py-2.5 px-3 font-mono font-semibold text-ink/70">${escapeHtml(sale.voucherNumber || '—')}</td>
-              <td class="py-2.5 px-3">
-                <p class="font-semibold text-ink">${escapeHtml(customer.businessName || customer.name || 'Consumidor Final')}</p>
-                <p class="text-[11px] text-ink/50">${escapeHtml(customer.giro || '—')}</p>
-              </td>
-              <td class="py-2.5 px-3 font-mono text-ink/70">${escapeHtml(customer.nrc || customer.nit || '—')}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num">${formatCurrency(totals.baseGravada)}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num text-moss">${formatCurrency(totals.ivaDebito)}</td>
-              <td class="py-2.5 px-3 text-right font-mono app-num font-semibold text-brand-navy">${formatCurrency(totals.totalPagar)}</td>
-            </tr>
-          `;
-        }).join('')
-      : emptyRow(7, 'Todavía no hay comprobantes de crédito fiscal emitidos.');
+    const ccfNotes = state.salesCreditNotes.filter(note => note.docType === 'CCF');
+    const ccfRows = [
+      ...ccfSales.map(sale => ({
+        date: sale.timestamp, docNumber: sale.voucherNumber, nrc: sale.customer?.nrc || '—',
+        name: sale.customer?.businessName || sale.customer?.name || 'Contribuyente',
+        exempt: 0, taxed: sale.totals?.baseGravada, iva: sale.totals?.ivaDebito, total: sale.totals?.totalPagar
+      })),
+      ...ccfNotes.map(note => ({
+        date: note.date, docNumber: note.docNumber, nrc: note.nrc || '—', name: `NC ${note.customer}`,
+        exempt: 0, taxed: -note.base, iva: -note.iva, total: -note.total
+      }))
+    ];
+    salesBody.innerHTML = ccfRows.length
+      ? ccfRows.map(row => ivaBookRow(row)).join('') + bookTotal(ccfRows)
+      : emptyRow(8, 'Todavía no hay comprobantes de crédito fiscal emitidos.');
   }
 
   setText('fiscal-ret-count', retentionSales.length);
@@ -2413,7 +2725,7 @@ function openVoucherModal(sale) {
     </div>
 
     <div class="text-[11px] text-ink/50 text-center border-t border-line pt-3 leading-relaxed">
-      <p>Comercial Perla de Oriente S.A. de C.V. · Ventas, facturas y libros.</p>
+      <p>${escapeHtml(TAX_CONFIG.COMPANY.name)} · NIT ${escapeHtml(TAX_CONFIG.COMPANY.nit)} · NRC ${escapeHtml(TAX_CONFIG.COMPANY.nrc)}</p>
       <p>Documento simulado para demostración. No es un DTE y no fue enviado a Hacienda.</p>
     </div>
   `;

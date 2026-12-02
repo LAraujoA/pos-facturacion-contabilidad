@@ -69,8 +69,8 @@ INSERT dbo.ParametrosFiscales
     (Id, TasaIva, TasaRetencion, BaseMinimaRetencion, EmpresaNombre, EmpresaNit, EmpresaNrc, Giro, Direccion, Telefono, Email)
 VALUES
     (1, 0.1300, 0.0100, 100.00,
-     N'Comercial Perla de Oriente S.A. de C.V.',
-     '0614-230588-102-1', '45892-3',
+     N'Perla de Oriente',
+     '0614-180726-101-5', '254321-0',
      N'Venta al por mayor y menor de muebles, artículos y electrodomésticos para el hogar',
      N'Av. Roosevelt Sur #402, San Miguel, El Salvador',
      N'+503 2661-8900', N'facturacion@perlaoriente.com.sv');
@@ -106,7 +106,21 @@ INSERT dbo.CuentasContables (Codigo, SubCodigo, Nombre, SubNombre, Tipo, SaldoNo
  ('5101','510102',N'Ingresos por Actividades Ordinarias',N'Devoluciones sobre Ventas','INGRESOS','DEUDOR'),
  ('6101','610101',N'Costo de Ventas',N'Costo de Mercaderías Vendidas','COSTOS','DEUDOR'),
  ('7101','710101',N'Gastos de Administración',N'Gastos Generales','GASTOS','DEUDOR'),
- ('7102','710101',N'Gastos de Ventas',N'Gastos Comerciales','GASTOS','DEUDOR');
+ ('7102','710101',N'Gastos de Ventas',N'Gastos Comerciales','GASTOS','DEUDOR'),
+ ('1105','110504',N'Pagos a Cuenta y Retenciones de Impuesto',N'Pago a cuenta del ISR 1.75%','ACTIVO','DEUDOR'),
+ ('1301','130101',N'Propiedad, Planta y Equipo',N'Mobiliario y equipo de oficina','ACTIVO','DEUDOR'),
+ ('1301','130102',N'Propiedad, Planta y Equipo',N'Depreciación acumulada de mobiliario','ACTIVO','ACREEDOR'),
+ ('1302','130201',N'Propiedad, Planta y Equipo',N'Equipo de transporte','ACTIVO','DEUDOR'),
+ ('1302','130202',N'Propiedad, Planta y Equipo',N'Depreciación acumulada de equipo de transporte','ACTIVO','ACREEDOR'),
+ ('2108','210801',N'Retenciones y cuotas por pagar',N'ISSS por pagar','PASIVO','ACREEDOR'),
+ ('2108','210802',N'Retenciones y cuotas por pagar',N'AFP por pagar','PASIVO','ACREEDOR'),
+ ('2109','210901',N'Sueldos por pagar',N'Sueldos y salarios por pagar','PASIVO','ACREEDOR'),
+ ('2107','210704',N'Impuestos por Pagar',N'Impuesto sobre la renta por pagar','PASIVO','ACREEDOR'),
+ ('3103','310301',N'Pérdidas y Ganancias',N'Pérdidas y Ganancias','PATRIMONIO','ACREEDOR'),
+ ('7101','710103',N'Gastos de Administración',N'Sueldos y salarios','GASTOS','DEUDOR'),
+ ('7101','710104',N'Gastos de Administración',N'Cuotas patronales ISSS y AFP','GASTOS','DEUDOR'),
+ ('7101','710105',N'Gastos de Administración',N'Gasto por depreciación','GASTOS','DEUDOR'),
+ ('8101','810101',N'Impuesto sobre la renta',N'ISR pago a cuenta 1.75%','GASTOS','DEUDOR');
 GO
 
 /* 3. Productos / inventario */

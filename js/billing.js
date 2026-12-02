@@ -1,5 +1,5 @@
 /**
- * Motor Fiscal y de Facturación — Comercial Perla de Oriente S.A. de C.V.
+ * Motor Fiscal y de Facturación — Perla de Oriente (empresa individual)
  * Normativa Tributaria: IVA 13% y Retención 1% Gran Contribuyente (El Salvador)
  */
 
@@ -7,11 +7,20 @@ export const TAX_CONFIG = {
   IVA_RATE: 0.13,
   RETENTION_RATE: 0.01,
   MIN_RETENTION_BASE: 100.00,
+  ISSS_LABOR: 0.03,
+  AFP_LABOR: 0.0725,
+  ISSS_PATRONAL: 0.075,
+  AFP_PATRONAL: 0.0875,
+  PAGO_A_CUENTA_RATE: 0.0175,
   COMPANY: {
-    name: 'Comercial Perla de Oriente S.A. de C.V.',
-    tradeName: 'Perla de Oriente — Muebles & Electrodomésticos',
-    nit: '0614-230588-102-1',
-    nrc: '45892-3',
+    name: 'Perla de Oriente',
+    legalName: 'Perla de Oriente',
+    tradeName: 'Perla de Oriente — Muebles y electrodomésticos',
+    nit: '0614-180726-101-5',
+    nrc: '254321-0',
+    owner: 'Propietario',
+    accountant: 'Contador',
+    currencyLegend: 'Expresado en dólares de los Estados Unidos de Norteamérica',
     giro: 'Venta al por mayor y menor de muebles, artículos y electrodomésticos para el hogar',
     address: 'Av. Roosevelt Sur #402, San Miguel, El Salvador',
     phone: '+503 2661-8900',
@@ -19,6 +28,32 @@ export const TAX_CONFIG = {
     branch: 'Casa Matriz San Miguel - Terminal POS 01'
   }
 };
+
+const MONTHS_ES = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
+
+export function formatLongDate(isoDate) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(isoDate || ''));
+  if (!match) return '';
+  return `${Number(match[3])} de ${MONTHS_ES[Number(match[2]) - 1]} de ${match[1]}`;
+}
+
+/** Encabezado único de los estados financieros. */
+export function statementHeading(title, period = {}) {
+  const company = TAX_CONFIG.COMPANY;
+  const from = formatLongDate(period.start);
+  const to = formatLongDate(period.end);
+  const range = from && to ? `Por el período comprendido del ${from} al ${to}` : 'Por el período en curso';
+  return {
+    company: company.name,
+    nit: company.nit,
+    nrc: company.nrc,
+    title,
+    range,
+    currency: company.currencyLegend,
+    owner: company.owner,
+    accountant: company.accountant
+  };
+}
 
 // --- Validadores de identificación (El Salvador) ---
 const onlyDigits = (value = '') => String(value).replace(/\D/g, '');

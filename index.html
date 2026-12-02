@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>POS, Facturación y Contabilidad — Comercial Perla de Oriente S.A. de C.V.</title>
+  <title>POS, Facturación y Contabilidad — Perla de Oriente</title>
 
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -32,7 +32,7 @@
       />
       <div class="min-w-0">
         <h1 class="text-[15px] font-semibold tracking-tight leading-none">Perla de Oriente</h1>
-        <p class="text-[12px] text-slate-600 mt-1 leading-none">Comercial · San Miguel</p>
+        <p id="company-fiscal-id" class="text-[12px] text-slate-600 mt-1 leading-none">Comercial · San Miguel</p>
       </div>
     </div>
 
@@ -377,7 +377,7 @@
                 Asiento de apertura
               </button>
               <button type="button" id="btn-run-closing" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark">
-                Cierre del período
+                Cierre por pasos
               </button>
               <div id="ledger-balance-badge"></div>
             </div>
@@ -530,6 +530,8 @@
             <div class="ml-auto flex flex-wrap items-center gap-1.5 no-print">
               <button type="button" data-report-tab="tAccounts" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Cuentas T (Mayor)</button>
               <button type="button" data-report-tab="trialBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Comprobación</button>
+              <button type="button" data-report-tab="adjustedTrial" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Comprobación ajustada</button>
+              <button type="button" data-report-tab="openingBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance inicial</button>
               <button type="button" data-report-tab="income" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Resultados</button>
               <button type="button" data-report-tab="balance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance general</button>
               <button type="button" data-report-tab="f07" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">F-07</button>
@@ -615,16 +617,66 @@
             </div>
           </div>
 
-          <!-- PANEL ESTADO DE RESULTADOS -->
-          <div data-report-panel="income" class="space-y-4 hidden">
+          <div data-report-panel="adjustedTrial" class="space-y-4 hidden">
+            <div id="report-adjusted-head"></div>
             <div class="app-panel">
               <div class="app-panel-head justify-between">
                 <div>
+                  <h3 class="text-xs font-bold text-ink">Balance de comprobación ajustado</h3>
+                  <p class="text-[11px] text-ink/50">Incluye depreciación, pago a cuenta y liquidación de IVA. Excluye las partidas de cierre.</p>
+                </div>
+                <div id="report-adjusted-badge"></div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="app-table-head font-semibold text-[11px]"><tr>
+                    <th class="py-2 px-3">Cuenta</th><th class="py-2 px-3 text-right">Debe</th><th class="py-2 px-3 text-right">Haber</th>
+                    <th class="py-2 px-3 text-right">Saldo deudor</th><th class="py-2 px-3 text-right">Saldo acreedor</th>
+                  </tr></thead>
+                  <tbody id="report-adjusted-tbody" class="divide-y divide-line"></tbody>
+                  <tfoot class="bg-brand-pearl font-bold border-t border-line font-mono"><tr>
+                    <td class="py-2 px-3 font-sans text-[11px]">Totales</td>
+                    <td id="report-adjusted-debit" class="py-2 px-3 text-right app-num">$0.00</td>
+                    <td id="report-adjusted-credit" class="py-2 px-3 text-right app-num">$0.00</td>
+                    <td id="report-adjusted-deudor" class="py-2 px-3 text-right app-num">$0.00</td>
+                    <td id="report-adjusted-acreedor" class="py-2 px-3 text-right app-num">$0.00</td>
+                  </tr></tfoot>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div data-report-panel="openingBalance" class="space-y-4 hidden">
+            <div id="report-opening-head"></div>
+            <div class="app-panel">
+              <div class="app-panel-head"><h3 class="text-xs font-bold text-ink">Estado de situación financiera inicial</h3></div>
+              <div class="grid grid-cols-3 divide-x divide-line">
+                <div class="p-4"><p class="text-[11px] text-ink/55">Activo</p><p id="report-opening-assets" class="text-xl font-bold font-mono app-num mt-1">$0.00</p></div>
+                <div class="p-4"><p class="text-[11px] text-ink/55">Pasivo</p><p id="report-opening-liabilities" class="text-xl font-bold font-mono app-num mt-1">$0.00</p></div>
+                <div class="p-4"><p class="text-[11px] text-ink/55">Capital</p><p id="report-opening-equity" class="text-xl font-bold font-mono app-num mt-1">$0.00</p></div>
+              </div>
+              <div class="overflow-x-auto border-t border-line">
+                <table class="w-full text-left text-xs"><tbody id="report-opening-tbody" class="divide-y divide-line"></tbody></table>
+              </div>
+              <div id="report-opening-sign"></div>
+            </div>
+          </div>
+
+          <!-- PANEL ESTADO DE RESULTADOS -->
+          <div data-report-panel="income" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div id="report-income-head"></div>
+              <div class="app-panel-head justify-between">
+                <div>
                   <h3 class="text-xs font-bold text-ink">Estado de resultados</h3>
-                  <p class="text-[11px] text-ink/50">Ingresos menos costo de ventas y gastos operacionales.</p>
+                  <p class="text-[11px] text-ink/50">Ventas, devoluciones, costo, gastos de operación e ISR.</p>
                 </div>
                 <div id="report-income-badge"></div>
               </div>
+              <div class="overflow-x-auto border-b border-line">
+                <table class="w-full text-left text-xs"><tbody id="report-income-formal" class="divide-y divide-line"></tbody></table>
+              </div>
+              <div id="report-income-sign"></div>
               <div class="grid grid-cols-2 sm:grid-cols-5 divide-x divide-line">
                 <div class="p-4">
                   <p class="text-[11px] font-medium text-ink/55">Ingresos</p>
@@ -698,10 +750,11 @@
           <!-- PANEL BALANCE GENERAL -->
           <div data-report-panel="balance" class="space-y-4 hidden">
             <div class="app-panel">
+              <div id="report-balance-head"></div>
               <div class="app-panel-head justify-between">
                 <div>
-                  <h3 class="text-xs font-bold text-ink">Balance general (Estado de Situación Financiera)</h3>
-                  <p class="text-[11px] text-ink/50">Ecuación contable: Activo = Pasivo + Patrimonio.</p>
+                  <h3 class="text-xs font-bold text-ink">Estado de situación financiera</h3>
+                  <p class="text-[11px] text-ink/50">Activo = Pasivo + Capital. La utilidad del ejercicio queda en el patrimonio después del cierre.</p>
                 </div>
                 <div id="report-balance-badge"></div>
               </div>
@@ -851,7 +904,11 @@
               <button type="button" data-fiscal-tab="consumerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas cons. final</button>
               <button type="button" data-fiscal-tab="customerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas contribuyentes</button>
               <button type="button" data-fiscal-tab="largeTaxpayers" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Gran contribuyente</button>
-              <button type="button" data-fiscal-tab="expenses" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Planilla de gastos</button>
+              <button type="button" data-fiscal-tab="expenses" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Gastos</button>
+              <button type="button" data-fiscal-tab="payroll" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Planilla</button>
+              <button type="button" data-fiscal-tab="assets" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Depreciación</button>
+              <button type="button" data-fiscal-tab="adjustments" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ajustes</button>
+              <button type="button" data-fiscal-tab="creditNotes" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Notas de crédito</button>
               <button type="button" data-fiscal-tab="iva" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Liquidación IVA</button>
             </div>
           </div>
@@ -899,10 +956,10 @@
                 <table class="w-full text-left text-xs">
                   <thead class="app-table-head font-semibold text-[11px]">
                     <tr>
-                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">Tipo</th><th class="py-2 px-3">Documento</th>
-                      <th class="py-2 px-3">Proveedor</th><th class="py-2 px-3 text-right">Base</th>
-                      <th class="py-2 px-3 text-right">IVA crédito</th><th class="py-2 px-3 text-right">Total</th>
-                      <th class="py-2 px-3 text-center">Acciones</th>
+                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">N° documento</th><th class="py-2 px-3">NRC</th>
+                      <th class="py-2 px-3">Nombre</th><th class="py-2 px-3 text-right">Exentas</th>
+                      <th class="py-2 px-3 text-right">Gravadas</th><th class="py-2 px-3 text-right">IVA</th>
+                      <th class="py-2 px-3 text-right">Total</th><th class="py-2 px-3 text-center">Acciones</th>
                     </tr>
                   </thead>
                   <tbody id="purchase-tbody" class="divide-y divide-line"></tbody>
@@ -932,9 +989,10 @@
                 <table class="w-full text-left text-xs">
                   <thead class="app-table-head font-semibold text-[11px]">
                     <tr>
-                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">Documento</th><th class="py-2 px-3">Cliente</th>
-                      <th class="py-2 px-3">DUI</th><th class="py-2 px-3 text-right">Base</th>
-                      <th class="py-2 px-3 text-right">IVA</th><th class="py-2 px-3 text-right">Total</th>
+                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">N° documento</th><th class="py-2 px-3">NRC</th>
+                      <th class="py-2 px-3">Nombre</th><th class="py-2 px-3 text-right">Exentas</th>
+                      <th class="py-2 px-3 text-right">Gravadas</th><th class="py-2 px-3 text-right">IVA</th>
+                      <th class="py-2 px-3 text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody id="fiscal-fcf-tbody" class="divide-y divide-line"></tbody>
@@ -964,9 +1022,10 @@
                 <table class="w-full text-left text-xs">
                   <thead class="app-table-head font-semibold text-[11px]">
                     <tr>
-                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">Documento</th><th class="py-2 px-3">Cliente</th>
-                      <th class="py-2 px-3">NRC / NIT</th><th class="py-2 px-3 text-right">Base</th>
-                      <th class="py-2 px-3 text-right">IVA</th><th class="py-2 px-3 text-right">Total</th>
+                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">N° documento</th><th class="py-2 px-3">NRC</th>
+                      <th class="py-2 px-3">Nombre</th><th class="py-2 px-3 text-right">Exentas</th>
+                      <th class="py-2 px-3 text-right">Gravadas</th><th class="py-2 px-3 text-right">IVA</th>
+                      <th class="py-2 px-3 text-right">Total</th>
                     </tr>
                   </thead>
                   <tbody id="fiscal-sales-tbody" class="divide-y divide-line"></tbody>
@@ -1100,6 +1159,65 @@
                     <tr><td class="py-2 px-3 font-sans text-[11px]">Resultado neto</td><td id="iva-detail-neto" class="py-2 px-3 text-right text-brand-navy app-num">$0.00</td></tr>
                   </tfoot>
                 </table>
+              </div>
+            </div>
+          </div>
+
+          <div data-fiscal-panel="payroll" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div class="app-panel-head"><div><h3 class="text-xs font-bold text-ink">Planilla de sueldos</h3><p class="text-[11px] text-ink/50">ISSS laboral 3%, AFP 7.25%, ISSS patronal 7.5% y AFP patronal 8.75%.</p></div></div>
+              <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Empleado</label><input id="payroll-name" type="text" class="w-full bg-transparent text-xs outline-none" placeholder="Nombre"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Salario mensual</label><input id="payroll-salary" type="number" min="0" step="0.01" class="w-full bg-transparent text-xs font-mono outline-none app-num" placeholder="0.00"></div>
+                <div class="flex items-end"><button type="button" id="btn-add-employee" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold">Agregar empleado</button></div>
+              </div>
+              <div class="overflow-x-auto border-t border-line"><table class="w-full text-left text-xs"><thead class="app-table-head text-[11px]"><tr><th class="py-2 px-3">Empleado</th><th class="py-2 px-3 text-right">Salario</th><th class="py-2 px-3 text-right">ISSS 3%</th><th class="py-2 px-3 text-right">AFP 7.25%</th><th class="py-2 px-3 text-right">Líquido</th><th class="py-2 px-3 text-right">Patronal</th></tr></thead><tbody id="payroll-tbody"></tbody></table></div>
+              <div class="p-4"><button type="button" id="btn-post-payroll" class="rounded-full bg-ink text-white text-[13px] font-medium px-4 py-2">Generar partida de planilla</button></div>
+            </div>
+          </div>
+
+          <div data-fiscal-panel="assets" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div class="app-panel-head"><div><h3 class="text-xs font-bold text-ink">Activos fijos y depreciación</h3><p class="text-[11px] text-ink/50">Línea recta del mes: costo / (vida útil en años × 12).</p></div></div>
+              <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Nombre</label><input id="asset-name" type="text" class="w-full bg-transparent text-xs outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Clase</label><select id="asset-kind" class="w-full bg-transparent text-xs outline-none"><option value="mobiliario">Mobiliario</option><option value="transporte">Equipo de transporte</option></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Costo</label><input id="asset-cost" type="number" min="0" step="0.01" class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Fecha</label><input id="asset-date" type="date" class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Vida útil (años)</label><input id="asset-life" type="number" min="1" step="1" class="w-full bg-transparent text-xs font-mono outline-none"></div>
+                <div class="flex items-end"><button type="button" id="btn-add-asset" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold">Registrar activo</button></div>
+              </div>
+              <div class="overflow-x-auto border-t border-line"><table class="w-full text-left text-xs"><thead class="app-table-head text-[11px]"><tr><th class="py-2 px-3">Activo</th><th class="py-2 px-3">Clase</th><th class="py-2 px-3 text-right">Costo</th><th class="py-2 px-3 text-right">Depreciación del mes</th><th class="py-2 px-3 text-right">Acumulada</th></tr></thead><tbody id="asset-tbody"></tbody></table></div>
+              <div class="p-4"><button type="button" id="btn-post-depreciation" class="rounded-full bg-ink text-white text-[13px] font-medium px-4 py-2">Partida de ajuste por depreciación</button></div>
+            </div>
+          </div>
+
+          <div data-fiscal-panel="adjustments" class="space-y-4 hidden">
+            <div class="app-panel p-4 space-y-3">
+              <h3 class="text-xs font-bold text-ink">Pago a cuenta y liquidación de IVA</h3>
+              <p id="adjustment-preview" class="text-[12px] text-ink/70">Los ajustes se calculan con las partidas ya registradas.</p>
+              <div class="flex flex-wrap gap-2">
+                <button type="button" id="btn-post-payment-account" class="rounded-full bg-ink text-white text-[13px] font-medium px-4 py-2">Partida de pago a cuenta 1.75%</button>
+                <button type="button" id="btn-post-iva" class="rounded-full border border-line text-[13px] font-medium px-4 py-2">Partida de liquidación de IVA</button>
+              </div>
+            </div>
+          </div>
+
+          <div data-fiscal-panel="creditNotes" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div class="app-panel-head"><h3 class="text-xs font-bold text-ink">Nota de crédito sobre ventas</h3></div>
+              <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Venta</label><select id="nc-sale" class="w-full bg-transparent text-xs outline-none"></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">N° nota</label><input id="nc-sale-doc" type="text" class="w-full bg-transparent text-xs font-mono outline-none" placeholder="NC-001"></div>
+                <div class="flex items-end"><button type="button" id="btn-nc-sale" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold">Registrar nota</button></div>
+              </div>
+            </div>
+            <div class="app-panel">
+              <div class="app-panel-head"><h3 class="text-xs font-bold text-ink">Nota de crédito sobre compras</h3></div>
+              <div class="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Compra</label><select id="nc-purchase" class="w-full bg-transparent text-xs outline-none"></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">N° nota</label><input id="nc-purchase-doc" type="text" class="w-full bg-transparent text-xs font-mono outline-none" placeholder="NCC-001"></div>
+                <div class="flex items-end"><button type="button" id="btn-nc-purchase" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold">Registrar nota</button></div>
               </div>
             </div>
           </div>

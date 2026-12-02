@@ -1,5 +1,5 @@
 /**
- * Catálogo de Productos — Comercial Perla de Oriente S.A. de C.V.
+ * Catálogo de Productos — Perla de Oriente
  * Inventario de Muebles, Línea Blanca y Tecnología con costo unitario.
  */
 
