@@ -1,0 +1,206 @@
+/* Perla de Oriente — estilos propios.
+   Se cargan DESPUÉS de Tailwind CDN y de tailwind-config.js. */
+
+:root {
+  --paper: #f4f6f3;
+  --ink: #032304;
+  --line: #e3e7e2;
+  --clay: #c45c1a;
+  --moss: #095f0a;
+  --mint: #c5fbc6;
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+html,
+body {
+  background-color: var(--paper);
+  color: var(--ink);
+}
+
+body {
+  background-image: none;
+}
+
+.app-kicker {
+  font-family: "Azeret Mono", ui-monospace, monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+
+.app-panel {
+  background: #fff;
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: none;
+  overflow: hidden;
+}
+
+.app-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 18px;
+  border-bottom: 1px solid var(--line);
+  background: #fff;
+}
+
+.app-icon-tile {
+  display: none;
+}
+
+.app-inset {
+  background: #f7f8f6;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.app-num {
+  font-variant-numeric: tabular-nums;
+}
+
+#calc-retention-row:not(.hidden) {
+  display: flex;
+}
+
+/* Barra de acento en el ítem activo del menú */
+.app-nav-active {
+  position: relative;
+}
+.app-nav-active::before {
+  content: none;
+}
+
+.app-table-head {
+  background: #f7f8f6;
+  color: #4a4e49;
+  border-bottom: 1px solid var(--line);
+  font-family: "Azeret Mono", ui-monospace, monospace;
+  font-weight: 500;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.app-card {
+  transition: border-color 160ms var(--ease-out);
+}
+.app-card:hover {
+  transform: translateY(-2px);
+  box-shadow: none;
+  border-color: #032304;
+}
+
+/* Interacción */
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+
+button:active:not(:disabled),
+[role='button']:active:not(:disabled) {
+  transform: scale(0.98);
+  transition: transform 120ms var(--ease-out);
+}
+
+button:not(:disabled),
+[role='button']:not(:disabled) {
+  transition-property: background-color, border-color, color, box-shadow, transform;
+  transition-duration: 160ms;
+  transition-timing-function: var(--ease-out);
+}
+
+/* Scrollbar en tono papel */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #c9d0c8;
+  border-radius: 999px;
+  border: 2px solid var(--paper);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #8b918a;
+}
+
+/* Impresión del comprobante: solo el modal, sin decoración */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  #voucher-modal,
+  #voucher-modal * {
+    visibility: visible;
+  }
+  #voucher-modal {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: white !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+  #voucher-modal-card {
+    box-shadow: none !important;
+    border: none !important;
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 0 !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+}
+
+/* Impresión de reportes: solo la pestaña activa de Reportes */
+@media print {
+  body.printing-report * {
+    visibility: hidden !important;
+  }
+  body.printing-report #view-reports,
+  body.printing-report #view-reports * {
+    visibility: visible !important;
+  }
+  body.printing-report #view-reports {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    height: auto !important;
+    overflow: visible !important;
+  }
+  body.printing-report #view-reports .overflow-y-auto,
+  body.printing-report #view-reports .overflow-x-auto {
+    overflow: visible !important;
+  }
+  body.printing-report .no-print {
+    display: none !important;
+  }
+  body.printing-report #view-reports .app-panel {
+    box-shadow: none !important;
+    break-inside: avoid;
+  }
+}
+
+/* Movimiento reducido */
+@media (prefers-reduced-motion: reduce) {
+  button:active:not(:disabled),
+  [role='button']:active:not(:disabled),
+  .app-card:hover {
+    transform: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    scroll-behavior: auto !important;
+  }
+}

@@ -1,0 +1,12 @@
+# Dependencias y secretos de la API
+node_modules/
+server/.env
+.env
+*.log
+
+# Documentación de instalación local (no versionada)
+GUIA-SQL-API.md
+
+# Archivos de sistema
+.DS_Store
+Thumbs.db
