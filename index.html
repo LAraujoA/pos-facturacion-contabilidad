@@ -102,7 +102,7 @@
               <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 17v-6m3 6V7m3 10v-4m3 4V5M5 21h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v14a2 2 0 002 2z"></path>
               </svg>
-              <span>Reportes</span>
+              <span>Reportes y Mayor</span>
             </button>
 
             <button
@@ -124,7 +124,7 @@
               <svg class="w-4 h-4 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path>
               </svg>
-              <span>Ventas</span>
+              <span>Ventas y Cobros</span>
             </button>
 
             <button
@@ -362,7 +362,7 @@
       <!-- VISTA 2: LIBRO DIARIO CONTABLE -->
       <section id="view-accounting" class="h-full flex flex-col space-y-4 hidden">
         <div class="app-panel">
-          <div class="app-panel-head">
+          <div class="app-panel-head flex-wrap gap-3">
             <div class="app-icon-tile">
               <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
                 <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M3 6l3 1m0 0l-3 9a5.002 5.002 0 006.001 0M6 7l3 9M6 7l6-2m6 2l3-1m-3 1l-3 9a5.002 5.002 0 006.001 0M18 7l3 9m-3-9l-6-2m0-2v2m0 16V5m0 16H9m3 0h3"></path>
@@ -370,9 +370,17 @@
             </div>
             <div>
               <h2 class="text-sm font-bold text-ink leading-tight">Libro diario</h2>
-              <p class="text-[11px] text-ink/55">Cada venta queda registrada con su partida doble.</p>
+              <p class="text-[11px] text-ink/55">Partidas dobles con costo de ventas perpetuo, compras, gastos, apertura y cierre.</p>
             </div>
-            <div id="ledger-balance-badge" class="ml-auto"></div>
+            <div class="ml-auto flex flex-wrap items-center gap-2">
+              <button type="button" id="btn-open-opening" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-brand-pearl hover:bg-white text-ink border border-line">
+                Asiento de apertura
+              </button>
+              <button type="button" id="btn-run-closing" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark">
+                Cierre del período
+              </button>
+              <div id="ledger-balance-badge"></div>
+            </div>
           </div>
           <div class="grid grid-cols-3 divide-x divide-line">
             <div class="p-4">
@@ -393,7 +401,7 @@
         <div id="journal-entries-container" class="flex-1 overflow-y-auto space-y-4 pr-1"></div>
       </section>
 
-      <!-- VISTA 3: LIBRO DE VENTAS -->
+      <!-- VISTA 3: LIBRO DE VENTAS Y COBROS -->
       <section id="view-sales" class="h-full flex flex-col space-y-4 hidden">
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
           <div class="app-panel p-4">
@@ -412,7 +420,7 @@
             <p class="text-[13px] text-ink/70 mt-2">IVA débito</p>
           </div>
           <div class="rounded-2xl p-4" style="background:#095F0A">
-            <p class="inline-flex px-2 py-0.5 text-[10px] font-semibold tracking-[0.14em] uppercase" style="background:#17EE1A;color:#032304;font-family:'Azeret Mono',monospace">Cobrado</p>
+            <p class="inline-flex px-2 py-0.5 text-[10px] font-semibold tracking-[0.14em] uppercase" style="background:#17EE1A;color:#032304;font-family:'Azeret Mono',monospace">Facturado</p>
             <p id="sales-stat-total" class="text-[32px] font-semibold tracking-tight app-num mt-3 leading-none" style="color:#C5FBC6">$0.00</p>
             <p class="text-[13px] mt-2" style="color:#C5FBC6">Total de la sesión</p>
           </div>
@@ -424,8 +432,8 @@
               <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.8" d="M9 17v-2m3 2v-4m3 4v-6m2 10H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg>
             </div>
             <div>
-              <h3 class="text-sm font-bold text-ink leading-tight">Detalle de ventas</h3>
-              <p class="text-[11px] text-ink/55">Facturas y créditos fiscales de esta sesión</p>
+              <h3 class="text-sm font-bold text-ink leading-tight">Detalle de ventas y cuentas por cobrar</h3>
+              <p class="text-[11px] text-ink/55">Consulta comprobantes o registra el cobro de facturas emitidas al crédito</p>
             </div>
           </div>
           <div class="flex-1 overflow-y-auto">
@@ -434,7 +442,7 @@
                 <tr>
                   <th class="py-2.5 px-4">Comprobante</th>
                   <th class="py-2.5 px-4">Fecha / Hora</th>
-                  <th class="py-2.5 px-4">Tipo</th>
+                  <th class="py-2.5 px-4">Tipo / Pago</th>
                   <th class="py-2.5 px-4">Cliente</th>
                   <th class="py-2.5 px-4 text-right">Base</th>
                   <th class="py-2.5 px-4 text-right">IVA 13%</th>
@@ -490,6 +498,7 @@
                   <th class="py-2.5 px-4">Código</th>
                   <th class="py-2.5 px-4">Producto</th>
                   <th class="py-2.5 px-4">Categoría</th>
+                  <th class="py-2.5 px-4 text-right">Costo</th>
                   <th class="py-2.5 px-4 text-right">Precio neto</th>
                   <th class="py-2.5 px-4 text-right">Precio c/IVA</th>
                   <th class="py-2.5 px-4 text-center">Stock</th>
@@ -503,7 +512,7 @@
         </div>
       </section>
 
-      <!-- VISTA 5: REPORTES CONTABLES -->
+      <!-- VISTA 5: REPORTES CONTABLES Y LIBRO MAYOR -->
       <section id="view-reports" class="h-full flex flex-col space-y-4 hidden">
         <div class="app-panel">
           <div class="app-panel-head flex-wrap gap-3">
@@ -513,26 +522,43 @@
               </svg>
             </div>
             <div>
-              <h2 class="text-sm font-bold text-ink leading-tight">Reportes contables</h2>
+              <h2 class="text-sm font-bold text-ink leading-tight">Reportes contables y Libro Mayor</h2>
               <p class="text-[11px] text-ink/55">
-                Calculados desde los asientos, compras y gastos registrados. Documento simulado, no válido como declaración ante Hacienda.
+                Calculados en tiempo real desde las partidas del Libro Diario conforme a NIIF para PYMES.
               </p>
             </div>
             <div class="ml-auto flex flex-wrap items-center gap-1.5 no-print">
-              <button type="button" data-report-tab="trialBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Comprobación</button>
+              <button type="button" data-report-tab="tAccounts" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Cuentas T (Mayor)</button>
+              <button type="button" data-report-tab="trialBalance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Comprobación</button>
               <button type="button" data-report-tab="income" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Resultados</button>
               <button type="button" data-report-tab="balance" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Balance general</button>
               <button type="button" data-report-tab="f07" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">F-07</button>
               <button type="button" id="btn-generate-report" class="px-3 py-1.5 rounded-full text-[11px] font-semibold bg-ink text-white hover:bg-brand-dark flex items-center gap-1.5">
                 <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4a2 2 0 00-2-2H9a2 2 0 00-2 2v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z"></path></svg>
-                Generar reporte
+                Imprimir
               </button>
             </div>
           </div>
         </div>
 
         <div class="flex-1 overflow-y-auto pr-1 space-y-4">
-          <div data-report-panel="trialBalance" class="space-y-4">
+
+          <!-- PANEL MAYORIZACIÓN: CUENTAS T -->
+          <div data-report-panel="tAccounts" class="space-y-4">
+            <div class="app-panel">
+              <div class="app-panel-head justify-between">
+                <div>
+                  <h3 class="text-xs font-bold text-ink">Libro Mayor — Esquemas de Cuentas "T"</h3>
+                  <p class="text-[11px] text-ink/50">Cargos (Debe) a la izquierda, Abonos (Haber) a la derecha y determinación de saldo final.</p>
+                </div>
+                <span id="taccounts-count-badge" class="px-2.5 py-1 rounded-full text-[11px] font-semibold bg-brand-pearl border border-line text-ink/70">0 cuentas</span>
+              </div>
+            </div>
+            <div id="taccounts-grid" class="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4"></div>
+          </div>
+
+          <!-- PANEL BALANCE DE COMPROBACIÓN -->
+          <div data-report-panel="trialBalance" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
                 <div class="p-4">
@@ -589,31 +615,36 @@
             </div>
           </div>
 
+          <!-- PANEL ESTADO DE RESULTADOS -->
           <div data-report-panel="income" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="app-panel-head justify-between">
                 <div>
                   <h3 class="text-xs font-bold text-ink">Estado de resultados</h3>
-                  <p class="text-[11px] text-ink/50">Ingresos menos costos y gastos del ejercicio.</p>
+                  <p class="text-[11px] text-ink/50">Ingresos menos costo de ventas y gastos operacionales.</p>
                 </div>
                 <div id="report-income-badge"></div>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
+              <div class="grid grid-cols-2 sm:grid-cols-5 divide-x divide-line">
                 <div class="p-4">
                   <p class="text-[11px] font-medium text-ink/55">Ingresos</p>
-                  <p id="report-income-revenue" class="text-xl font-bold font-mono text-moss app-num mt-1">$0.00</p>
+                  <p id="report-income-revenue" class="text-lg font-bold font-mono text-moss app-num mt-1">$0.00</p>
                 </div>
                 <div class="p-4">
-                  <p class="text-[11px] font-medium text-ink/55">Costos</p>
-                  <p id="report-income-cost" class="text-xl font-bold font-mono text-clay app-num mt-1">$0.00</p>
+                  <p class="text-[11px] font-medium text-ink/55">Costo de ventas</p>
+                  <p id="report-income-cost" class="text-lg font-bold font-mono text-clay app-num mt-1">$0.00</p>
+                </div>
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Utilidad bruta</p>
+                  <p id="report-income-gross" class="text-lg font-bold font-mono text-ink app-num mt-1">$0.00</p>
                 </div>
                 <div class="p-4">
                   <p class="text-[11px] font-medium text-ink/55">Gastos</p>
-                  <p id="report-income-expense" class="text-xl font-bold font-mono text-clay app-num mt-1">$0.00</p>
+                  <p id="report-income-expense" class="text-lg font-bold font-mono text-clay app-num mt-1">$0.00</p>
                 </div>
                 <div class="p-4 bg-brand-pearlLight">
                   <p class="text-[11px] font-medium text-ink/55">Utilidad neta</p>
-                  <p id="report-income-net" class="text-xl font-bold font-mono text-brand-navy app-num mt-1">$0.00</p>
+                  <p id="report-income-net" class="text-lg font-bold font-mono text-brand-navy app-num mt-1">$0.00</p>
                 </div>
               </div>
             </div>
@@ -664,12 +695,13 @@
             </div>
           </div>
 
+          <!-- PANEL BALANCE GENERAL -->
           <div data-report-panel="balance" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="app-panel-head justify-between">
                 <div>
-                  <h3 class="text-xs font-bold text-ink">Balance general</h3>
-                  <p class="text-[11px] text-ink/50">La utilidad del ejercicio se incorpora al patrimonio.</p>
+                  <h3 class="text-xs font-bold text-ink">Balance general (Estado de Situación Financiera)</h3>
+                  <p class="text-[11px] text-ink/50">Ecuación contable: Activo = Pasivo + Patrimonio.</p>
                 </div>
                 <div id="report-balance-badge"></div>
               </div>
@@ -726,30 +758,35 @@
             </div>
           </div>
 
+          <!-- PANEL F-07 -->
           <div data-report-panel="f07" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="app-panel-head">
                 <div>
-                  <h3 class="text-xs font-bold text-ink">Liquidación de IVA (simulador F-07)</h3>
-                  <p class="text-[11px] text-ink/50">Resumen didáctico a partir de las ventas registradas.</p>
+                  <h3 class="text-xs font-bold text-ink">Liquidación de IVA (Simulador F-07 completo)</h3>
+                  <p class="text-[11px] text-ink/50">Incluye ventas FCF + CCF, crédito fiscal de compras/gastos, retenciones 1% y remanente.</p>
                 </div>
               </div>
-              <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
-                <div class="p-4">
-                  <p class="text-[11px] font-medium text-ink/55">Ventas gravadas</p>
-                  <p id="report-f07-total-ventas" class="text-xl font-bold font-mono text-moss app-num mt-1">$0.00</p>
-                </div>
+              <div class="grid grid-cols-2 sm:grid-cols-5 divide-x divide-line">
                 <div class="p-4">
                   <p class="text-[11px] font-medium text-ink/55">Débito fiscal</p>
-                  <p id="report-f07-total-debito" class="text-xl font-bold font-mono text-brand-navy app-num mt-1">$0.00</p>
+                  <p id="report-f07-total-debito" class="text-lg font-bold font-mono text-brand-navy app-num mt-1">$0.00</p>
+                </div>
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Crédito fiscal</p>
+                  <p id="report-f07-credito" class="text-lg font-bold font-mono text-moss app-num mt-1">$0.00</p>
                 </div>
                 <div class="p-4">
                   <p class="text-[11px] font-medium text-ink/55">Retenciones 1%</p>
-                  <p id="report-f07-retenciones" class="text-xl font-bold font-mono text-clay app-num mt-1">$0.00</p>
+                  <p id="report-f07-retenciones" class="text-lg font-bold font-mono text-clay app-num mt-1">$0.00</p>
+                </div>
+                <div class="p-4">
+                  <p class="text-[11px] font-medium text-ink/55">Remanente próximo mes</p>
+                  <p id="report-f07-remanente" class="text-lg font-bold font-mono text-moss app-num mt-1">$0.00</p>
                 </div>
                 <div class="p-4 bg-brand-pearlLight">
-                  <p class="text-[11px] font-medium text-ink/55">Impuesto neto</p>
-                  <p id="report-f07-neto" class="text-xl font-bold font-mono text-ink app-num mt-1">$0.00</p>
+                  <p class="text-[11px] font-medium text-ink/55">Impuesto neto a pagar</p>
+                  <p id="report-f07-neto" class="text-lg font-bold font-mono text-ink app-num mt-1">$0.00</p>
                 </div>
               </div>
             </div>
@@ -789,9 +826,6 @@
                   </tfoot>
                 </table>
               </div>
-              <p class="px-4 py-3 text-[11px] text-ink/50 border-t border-line">
-                Este panel es una simulación didáctica y no sustituye la declaración oficial F-07 de Hacienda.
-              </p>
             </div>
           </div>
         </div>
@@ -809,11 +843,12 @@
             <div>
               <h2 class="text-sm font-bold text-ink leading-tight">Libros fiscales y liquidación</h2>
               <p class="text-[11px] text-ink/55">
-                Compras y gastos se capturan aquí, se guardan en este navegador y se reflejan en los reportes.
+                Cada compra y gasto registrado genera automáticamente su asiento en el Libro Diario.
               </p>
             </div>
             <div class="ml-auto flex flex-wrap gap-1.5 no-print">
               <button type="button" data-fiscal-tab="purchases" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold bg-brand-navy text-white border border-brand-navy">Compras</button>
+              <button type="button" data-fiscal-tab="consumerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas cons. final</button>
               <button type="button" data-fiscal-tab="customerSales" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Ventas contribuyentes</button>
               <button type="button" data-fiscal-tab="largeTaxpayers" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Gran contribuyente</button>
               <button type="button" data-fiscal-tab="expenses" class="px-3 py-1.5 rounded-lg text-[11px] font-semibold text-ink/60 hover:bg-brand-pearl border border-line">Planilla de gastos</button>
@@ -823,24 +858,26 @@
         </div>
 
         <div class="flex-1 overflow-y-auto pr-1 space-y-4">
+          <!-- LIBRO DE COMPRAS -->
           <div data-fiscal-panel="purchases" class="space-y-4">
             <div class="app-panel">
               <div class="app-panel-head">
                 <div>
-                  <h3 class="text-xs font-bold text-ink">Registrar compra</h3>
-                  <p class="text-[11px] text-ink/50">El IVA crédito se calcula al 13% de la base gravada.</p>
+                  <h3 class="text-xs font-bold text-ink">Registrar compra de mercaderías</h3>
+                  <p class="text-[11px] text-ink/50">Genera partida en Inventarios + IVA Crédito Fiscal contra Caja o Proveedores.</p>
                 </div>
               </div>
               <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Fecha</label><input id="purchase-date" type="date" class="w-full bg-transparent text-xs font-mono outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Proveedor</label><input id="purchase-supplier" type="text" placeholder="Nombre del proveedor" class="w-full bg-transparent text-xs outline-none"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Tipo de documento</label><select id="purchase-doctype" class="w-full bg-transparent text-xs outline-none"><option value="FAC">Factura</option><option value="CCF">Crédito fiscal</option></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Tipo de documento</label><select id="purchase-doctype" class="w-full bg-transparent text-xs outline-none"><option value="CCF">Crédito fiscal</option><option value="FAC">Factura</option></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Condición de pago</label><select id="purchase-payment" class="w-full bg-transparent text-xs outline-none"><option value="cash">Contado (Caja)</option><option value="credit">Crédito (Proveedores)</option></select></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Número de documento</label><input id="purchase-docnumber" type="text" placeholder="Ej. 001-021-45" class="w-full bg-transparent text-xs font-mono outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">NIT / NRC</label><input id="purchase-registration" type="text" placeholder="Opcional" class="w-full bg-transparent text-xs font-mono outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Base gravada</label><input id="purchase-base" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito</label><input id="purchase-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito (13%)</label><input id="purchase-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
+                <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total compra (calculado)</label><input id="purchase-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
                 <div class="flex items-end"><button type="button" id="btn-add-purchase" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar compra</button></div>
-                <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total (calculado)</label><input id="purchase-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
               </div>
             </div>
 
@@ -873,6 +910,39 @@
             </div>
           </div>
 
+          <!-- LIBRO DE VENTAS CONSUMIDOR FINAL -->
+          <div data-fiscal-panel="consumerSales" class="space-y-4 hidden">
+            <div class="app-panel">
+              <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
+                <div class="p-4"><p class="text-[11px] text-ink/55">Facturas emitidas</p><p id="fiscal-fcf-count" class="text-xl font-bold font-mono app-num mt-1">0</p></div>
+                <div class="p-4"><p class="text-[11px] text-ink/55">Base gravada</p><p id="fiscal-fcf-base" class="text-xl font-bold font-mono text-moss app-num mt-1">$0.00</p></div>
+                <div class="p-4"><p class="text-[11px] text-ink/55">Débito fiscal</p><p id="fiscal-fcf-iva" class="text-xl font-bold font-mono text-brand-navy app-num mt-1">$0.00</p></div>
+                <div class="p-4 bg-brand-pearlLight"><p class="text-[11px] text-ink/55">Total facturado</p><p id="fiscal-fcf-total" class="text-xl font-bold font-mono app-num mt-1">$0.00</p></div>
+              </div>
+            </div>
+            <div class="app-panel">
+              <div class="app-panel-head">
+                <div>
+                  <h3 class="text-xs font-bold text-ink">Libro de ventas a Consumidor Final</h3>
+                  <p class="text-[11px] text-ink/50">Facturas DTE-01 emitidas desde el POS.</p>
+                </div>
+              </div>
+              <div class="overflow-x-auto">
+                <table class="w-full text-left text-xs">
+                  <thead class="app-table-head font-semibold text-[11px]">
+                    <tr>
+                      <th class="py-2 px-3">Fecha</th><th class="py-2 px-3">Documento</th><th class="py-2 px-3">Cliente</th>
+                      <th class="py-2 px-3">DUI</th><th class="py-2 px-3 text-right">Base</th>
+                      <th class="py-2 px-3 text-right">IVA</th><th class="py-2 px-3 text-right">Total</th>
+                    </tr>
+                  </thead>
+                  <tbody id="fiscal-fcf-tbody" class="divide-y divide-line"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <!-- LIBRO DE VENTAS CONTRIBUYENTES -->
           <div data-fiscal-panel="customerSales" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
@@ -904,6 +974,7 @@
             </div>
           </div>
 
+          <!-- GRAN CONTRIBUYENTE -->
           <div data-fiscal-panel="largeTaxpayers" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line">
@@ -935,23 +1006,29 @@
             </div>
           </div>
 
+          <!-- PLANILLA DE GASTOS -->
           <div data-fiscal-panel="expenses" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="app-panel-head">
                 <div>
-                  <h3 class="text-xs font-bold text-ink">Registrar gasto</h3>
-                  <p class="text-[11px] text-ink/50">Los gastos se clasifican en administración o ventas.</p>
+                  <h3 class="text-xs font-bold text-ink">Registrar gasto operacional</h3>
+                  <p class="text-[11px] text-ink/50">Incluye opción de retención ISR 10% por servicios profesionales.</p>
                 </div>
               </div>
               <div class="p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Fecha</label><input id="expense-date" type="date" class="w-full bg-transparent text-xs font-mono outline-none"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Categoría</label><select id="expense-category" class="w-full bg-transparent text-xs outline-none"><option>Administración</option><option>Ventas</option></select></div>
-                <div class="app-inset p-2.5 sm:col-span-2"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Descripción</label><input id="expense-description" type="text" placeholder="Ej. Papelería, luz, publicidad" class="w-full bg-transparent text-xs outline-none"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Categoría</label><select id="expense-category" class="w-full bg-transparent text-xs outline-none"><option value="Administración">Administración</option><option value="Ventas">Ventas</option></select></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Condición de pago</label><select id="expense-payment" class="w-full bg-transparent text-xs outline-none"><option value="cash">Contado (Caja)</option><option value="credit">Crédito (Cuentas x Pagar)</option></select></div>
+                <div class="app-inset p-2.5 flex items-center gap-2">
+                  <input id="expense-isr-switch" type="checkbox" class="w-4 h-4 text-clay rounded border-line">
+                  <label for="expense-isr-switch" class="text-[11px] font-semibold text-ink cursor-pointer">Retener ISR 10% (Servicios)</label>
+                </div>
+                <div class="app-inset p-2.5 sm:col-span-2"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Descripción</label><input id="expense-description" type="text" placeholder="Ej. Honorarios contables, energía eléctrica, publicidad" class="w-full bg-transparent text-xs outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Proveedor</label><input id="expense-provider" type="text" placeholder="Opcional" class="w-full bg-transparent text-xs outline-none"></div>
                 <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Base gravada</label><input id="expense-base" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
-                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito</label><input id="expense-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
+                <div class="app-inset p-2.5"><label class="block text-[10px] font-semibold text-ink/55 mb-1">IVA crédito (13%)</label><input id="expense-iva" type="number" min="0" step="0.01" placeholder="0.00" class="w-full bg-transparent text-xs font-mono outline-none app-num"></div>
+                <div class="app-inset p-2.5 sm:col-span-2"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total documento (calculado)</label><input id="expense-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
                 <div class="flex items-end"><button type="button" id="btn-add-expense" class="w-full h-[42px] rounded-xl bg-brand-navy text-white text-xs font-semibold hover:bg-brand-dark">Registrar gasto</button></div>
-                <div class="app-inset p-2.5 sm:col-span-2 lg:col-span-3"><label class="block text-[10px] font-semibold text-ink/55 mb-1">Total (calculado)</label><input id="expense-total" type="number" min="0" step="0.01" placeholder="0.00" readonly class="w-full bg-transparent text-xs font-mono outline-none app-num text-brand-navy font-semibold"></div>
               </div>
             </div>
 
@@ -959,7 +1036,7 @@
               <div class="app-panel-head">
                 <div>
                   <h3 class="text-xs font-bold text-ink">Planilla de gastos</h3>
-                  <p class="text-[11px] text-ink/50">Se integra al estado de resultados y al crédito fiscal.</p>
+                  <p class="text-[11px] text-ink/50">Se integra al estado de resultados, libro diario y crédito fiscal.</p>
                 </div>
               </div>
               <div class="grid grid-cols-2 sm:grid-cols-4 divide-x divide-line border-b border-line">
@@ -984,6 +1061,7 @@
             </div>
           </div>
 
+          <!-- LIQUIDACIÓN IVA -->
           <div data-fiscal-panel="iva" class="space-y-4 hidden">
             <div class="app-panel">
               <div class="app-panel-head justify-between">
@@ -1022,15 +1100,49 @@
                   </tfoot>
                 </table>
               </div>
-              <p class="px-4 py-3 text-[11px] text-ink/50 border-t border-line">
-                Simulación didáctica. No sustituye la liquidación oficial ante Hacienda.
-              </p>
             </div>
           </div>
         </div>
       </section>
 
     </main>
+  </div>
+
+  <!-- MODAL DE ASIENTO DE APERTURA -->
+  <div id="opening-modal" class="fixed inset-0 z-50 bg-ink/40 flex items-center justify-center p-4 hidden no-print">
+    <div class="bg-white rounded-2xl border border-line w-full max-w-md overflow-hidden">
+      <div class="bg-white text-ink px-5 py-4 flex items-center justify-between border-b border-line">
+        <div>
+          <p class="app-kicker !text-[10px] text-slate-600 mb-1">Contabilidad NIIF</p>
+          <p class="text-[15px] font-semibold leading-tight">Asiento de apertura del ejercicio</p>
+        </div>
+        <button type="button" id="btn-opening-cancel" class="text-slate-500 hover:text-ink p-1.5 rounded-lg hover:bg-paper" aria-label="Cerrar">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+        </button>
+      </div>
+      <form id="opening-form" class="p-5 space-y-3 text-xs">
+        <p class="text-[11px] text-ink/60 leading-relaxed">
+          Registra el aporte inicial de socios en efectivo y bancos, sumando automáticamente el valor al costo del inventario actual en bodega contra <strong>Capital Social (310101)</strong>.
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <div class="app-inset p-2.5">
+            <label for="opening-cash" class="block text-[10px] font-semibold text-ink/55 mb-1">Caja General inicial ($)</label>
+            <input id="opening-cash" type="number" min="0" step="0.01" value="5000.00" class="w-full bg-transparent font-mono outline-none app-num">
+          </div>
+          <div class="app-inset p-2.5">
+            <label for="opening-bank" class="block text-[10px] font-semibold text-ink/55 mb-1">Bancos inicial ($)</label>
+            <input id="opening-bank" type="number" min="0" step="0.01" value="10000.00" class="w-full bg-transparent font-mono outline-none app-num">
+          </div>
+        </div>
+        <div class="app-inset p-2.5 flex justify-between items-center">
+          <span class="text-[11px] font-semibold text-ink/70">Inventario inicial (al costo):</span>
+          <span id="opening-inv-preview" class="font-mono font-bold text-moss app-num">$0.00</span>
+        </div>
+        <button type="submit" class="w-full rounded-full bg-ink text-white text-[13px] font-medium py-2.5 hover:bg-brand-dark">
+          Generar partida de apertura
+        </button>
+      </form>
+    </div>
   </div>
 
   <!-- MODAL DE REPOSICIÓN DE INVENTARIO -->
@@ -1098,9 +1210,13 @@
           <input id="prod-description" type="text" placeholder="Características principales..." class="w-full bg-transparent outline-none">
         </div>
 
-        <div class="grid grid-cols-2 gap-3">
+        <div class="grid grid-cols-3 gap-2">
           <div class="app-inset p-2.5">
-            <label for="prod-price" class="block text-[10px] font-semibold text-ink/55 mb-1">Precio neto (sin IVA) *</label>
+            <label for="prod-cost" class="block text-[10px] font-semibold text-ink/55 mb-1">Costo unitario *</label>
+            <input id="prod-cost" type="number" min="0.01" step="0.01" required placeholder="0.00" class="w-full bg-transparent font-mono outline-none app-num">
+          </div>
+          <div class="app-inset p-2.5">
+            <label for="prod-price" class="block text-[10px] font-semibold text-ink/55 mb-1">Precio venta *</label>
             <input id="prod-price" type="number" min="0.01" step="0.01" required placeholder="0.00" class="w-full bg-transparent font-mono outline-none app-num">
           </div>
           <div class="app-inset p-2.5">
@@ -1151,7 +1267,6 @@
         </div>
       </div>
 
-      <!-- Contenido Imprimible del Comprobante Fiscal -->
       <div id="voucher-printable-content" class="p-6 overflow-y-auto flex-1 bg-white"></div>
     </div>
   </div>
